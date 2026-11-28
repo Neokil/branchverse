@@ -282,7 +282,7 @@ func (v *validator) definitions(kind string, value any, allowed func(key string,
 
 func (v *validator) service(name string, value any, volumes, networks map[string]bool) (int, bool) {
 	path := "services." + name
-	if !namePattern.MatchString(name) || name == "branchverse" || strings.HasPrefix(name, "bv-") {
+	if !validHostName(name) {
 		v.addf("%s: invalid or reserved service name", path)
 	}
 	service, ok := value.(map[string]any)
@@ -298,11 +298,23 @@ func (v *validator) service(name string, value any, volumes, networks map[string
 	if image, ok := service["image"].(string); !ok || image == "" {
 		v.addf("%s.image is required", path)
 	}
+	if hostname, set := service["hostname"]; set {
+		if text, ok := hostname.(string); !ok || !validHostName(text) {
+			v.addf("%s.hostname is invalid or reserved", path)
+		}
+	}
 	v.environment(path, service["environment"])
 	v.serviceVolumes(path, service["volumes"], volumes)
 	v.serviceNetworks(path, service["networks"], networks)
 	v.securityOptions(path, service["security_opt"])
 	return v.webPort(path, service["labels"])
+}
+
+// validHostName reports whether a preview may use a name that is resolvable on
+// a network Branchverse joins. It must not shadow the names Branchverse uses.
+func validHostName(name string) bool {
+	return namePattern.MatchString(name) &&
+		!strings.HasPrefix(name, "branchverse") && !strings.HasPrefix(name, "bv-")
 }
 
 // environment rejects entries without a value, which Compose would copy from

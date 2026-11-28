@@ -149,6 +149,18 @@ web=bv-feature-hello-web-1
 if docker exec "$web" wget -q -T 3 -O- http://bv-edge:8080/version.txt >/dev/null 2>&1; then
   fail "a preview can reach another preview"
 fi
+# The control request shows that the probe itself works.
+docker exec "$web" wget -q -T 3 -O- --header "Host: $domain" http://127.0.0.1:8080/version.txt >/dev/null ||
+  fail "the probe does not work"
+for network in bv-feature-hello-edge branchverse_default; do
+  address=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$container")
+  [ -n "$address" ] || fail "Branchverse is not on $network"
+  for host in "$domain" "edge.$domain"; do
+    if docker exec "$web" wget -q -T 3 -O- --header "Host: $host" "http://$address:8080/" >/dev/null 2>&1; then
+      fail "a preview reached Branchverse as $host over $network"
+    fi
+  done
+done
 if docker inspect -f '{{json .Config.Env}}' "$web" | grep -q "$token"; then fail "token leaked"; fi
 docker inspect -f '{{json .Config.Env}}' "$web" | grep -q "PUBLIC_URL=http://feature-hello.$domain" || fail "URL not passed"
 
@@ -201,6 +213,19 @@ removed() {
 }
 wait_for "removal" removed
 serves edge edge-1 || fail "edge was affected"
+
+step "a pull request that never started can be closed"
+change_repository '.pulls = [{number: 2, title: "No image", branch: "never-built", sha: "ddd1111"}]'
+wait_for "waiting state" has_status never-built waiting
+change_repository '.pulls = []'
+gone() { [ -z "$(preview_field never-built status)" ]; }
+wait_for "removal of the waiting preview" gone
+
+step "routes return while GitHub is down"
+change_repository '.failing = true'
+compose up -d --force-recreate --wait --wait-timeout 60 branchverse
+wait_for "routing without GitHub" serves edge edge-1
+change_repository '.failing = false'
 
 step "graceful shutdown"
 container=$(compose ps -q branchverse)

@@ -70,6 +70,7 @@ func edgeNetwork(name string) string { return Project(name) + "-edge" }
 func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(s.config.Interval)
 	defer ticker.Stop()
+	s.reconnect(ctx)
 	for {
 		if err := s.Reconcile(ctx); err != nil && ctx.Err() == nil {
 			s.logger.Error("sync failed", "error", err)
@@ -80,6 +81,27 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ticker.C:
 		case <-s.trigger:
 		}
+	}
+}
+
+// reconnect restores the routes to previews that are already running. A new
+// Branchverse container has lost them, and they must not depend on the
+// repository being readable.
+func (s *Service) reconnect(ctx context.Context) {
+	previews, err := s.repo.List(ctx)
+	if err != nil {
+		s.logger.Error("list previews", "error", err)
+		return
+	}
+	for _, p := range previews {
+		if p.WebPort == 0 || p.Status == StatusRemoving {
+			continue
+		}
+		opCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if err := s.engine.Attach(opCtx, edgeNetwork(p.Name)); err != nil {
+			s.logger.Warn("reconnect preview", "preview", p.Name, "error", err)
+		}
+		cancel()
 	}
 }
 

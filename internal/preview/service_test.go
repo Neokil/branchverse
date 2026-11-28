@@ -99,7 +99,10 @@ func (f *fakeEngine) Up(_ context.Context, project string) error {
 	return f.upErr[project]
 }
 
-func (f *fakeEngine) Attach(context.Context, string) error { return nil }
+func (f *fakeEngine) Attach(_ context.Context, network string) error {
+	f.record("attach", network)
+	return nil
+}
 
 func (f *fakeEngine) Remove(_ context.Context, project, _ string) error {
 	f.record("remove", project)
@@ -463,6 +466,20 @@ func waitFor(t *testing.T, condition func() bool) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func TestRunReconnectsWithoutTheRepository(t *testing.T) {
+	f := newFixture(t)
+	f.sync(t)
+	f.engine.reset()
+	f.source.err = errors.New("GitHub is down")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); f.service.Run(ctx) }()
+	waitFor(t, func() bool { return slices.Contains(f.engine.callsFor("bv-feat-edge"), "attach") })
+	cancel()
+	<-done
 }
 
 func TestLogsAndURL(t *testing.T) {

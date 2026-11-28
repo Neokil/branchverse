@@ -16,6 +16,12 @@ services:
       BRANCHVERSE_EDGE_BRANCH: ${BRANCHVERSE_EDGE_BRANCH:-}
       BRANCHVERSE_POLL_INTERVAL: ${BRANCHVERSE_POLL_INTERVAL:-60s}
       BRANCHVERSE_GITHUB_TOKEN_FILE: /run/secrets/github_token
+      # Listen on the front network only, so that previews cannot call
+      # Branchverse and bypass Cloudflare Access. Do not change this.
+      BRANCHVERSE_LISTEN_ADDR: branchverse-front:8080
+    networks:
+      default:
+        aliases: [branchverse-front]
     secrets: [github_token]
     volumes:
       - data:/data
