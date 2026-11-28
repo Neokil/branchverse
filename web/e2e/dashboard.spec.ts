@@ -1,0 +1,156 @@
+import { readFileSync } from 'node:fs';
+
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+
+import { appPort, githubUrl, paths } from './fixtures/environment';
+
+const initialState = JSON.parse(readFileSync(paths.state, 'utf8')) as {
+  pulls: { number: number; title: string; branch: string; sha: string }[];
+};
+
+async function setRepository(request: APIRequestContext, changes: object) {
+  const response = await request.put(`${githubUrl}/_state`, {
+    data: { ...initialState, ...changes },
+  });
+  expect(response.ok()).toBe(true);
+}
+
+function card(page: Page, name: string) {
+  return page.getByRole('article', { name, exact: true });
+}
+
+function dockerCalls() {
+  return readFileSync(paths.dockerCalls, 'utf8');
+}
+
+test.beforeEach(async ({ page, request }) => {
+  await setRepository(request, {});
+  await page.goto('/');
+  await expect(card(page, 'feature-login')).toContainText('Running');
+});
+
+test('lists latest, edge and every pull request of the repository', async ({ page }) => {
+  await expect(page.getByRole('article')).toHaveCount(5);
+  await expect(page.getByRole('article').getByRole('heading')).toHaveText([
+    'latest',
+    'edge',
+    'noimage',
+    'broken',
+    'feature-login',
+  ]);
+  await expect(card(page, 'latest')).toContainText('v1.0.0');
+  await expect(card(page, 'edge')).toContainText('Running');
+  await expect(card(page, 'noimage')).toContainText('Waiting for the image tagged "noimage"');
+  await expect(card(page, 'broken')).toContainText('Failed');
+  await expect(card(page, 'broken')).toContainText('unhealthy');
+  await expect(
+    card(page, 'feature-login').getByRole('link', { name: 'feature-login' }),
+  ).toHaveAttribute('href', 'http://feature-login.localhost');
+  await expect(card(page, 'noimage').getByRole('link', { name: 'noimage' })).toHaveCount(0);
+});
+
+test('shows logs and is operable with the keyboard', async ({ page }) => {
+  const button = page.getByRole('button', { name: 'Logs of feature-login' });
+  await button.focus();
+  await page.keyboard.press('Enter');
+
+  const dialog = page.getByRole('dialog', { name: 'Logs of feature-login' });
+  await expect(dialog.getByLabel('Log output')).toContainText('bv-feature-login listening');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(button).toBeFocused();
+});
+
+test('resets the data of one preview after confirmation', async ({ page }) => {
+  const reset = page.getByRole('button', { name: 'Reset data of feature-login' });
+  const removed = () => /--project-name bv-feature-login .*down --volumes/.test(dockerCalls());
+
+  await reset.click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(removed()).toBe(false);
+
+  await reset.click();
+  await page.getByRole('button', { name: 'Delete data and redeploy' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect.poll(removed).toBe(true);
+  await expect(card(page, 'feature-login')).toContainText('Running');
+  await expect(reset).toBeEnabled();
+  expect(dockerCalls()).not.toMatch(/--project-name bv-edge .*down/);
+});
+
+test('follows opened and closed pull requests', async ({ page, request }) => {
+  await setRepository(request, {
+    pulls: [{ number: 9, title: 'Brand new', branch: 'brand-new', sha: '9999999ffff' }],
+  });
+
+  await expect(card(page, 'brand-new')).toContainText('Running');
+  await expect(card(page, 'feature-login')).toHaveCount(0);
+  await expect(page.getByRole('article')).toHaveCount(3);
+});
+
+test('keeps previews while GitHub fails and recovers', async ({ page, request }) => {
+  await setRepository(request, { failing: true });
+  await expect(page.getByRole('alert')).toContainText('previews are not being updated');
+  await expect(card(page, 'feature-login')).toContainText('Running');
+
+  await setRepository(request, {});
+  await expect(page.getByRole('alert')).toBeHidden();
+});
+
+test('reports an unreachable server and recovers', async ({ page }) => {
+  await page.route('**/api/previews', (route) => route.abort());
+  await expect(page.getByRole('alert')).toContainText('could not be reached');
+  await expect(card(page, 'feature-login')).toBeVisible();
+
+  await page.unroute('**/api/previews');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('alert')).toBeHidden();
+});
+
+test('explains preview addresses that cannot be served', async ({ page }) => {
+  const waiting = await page.goto(`http://noimage.localhost:${appPort}/`);
+  expect(waiting?.status()).toBe(503);
+  await expect(page.getByRole('heading', { name: 'Preview not ready' })).toBeVisible();
+
+  const unknown = await page.goto(`http://nothing.localhost:${appPort}/`);
+  expect(unknown?.status()).toBe(404);
+  await expect(page.getByRole('link', { name: 'Go to the overview' })).toBeVisible();
+});
+
+test('refuses a reset sent by a preview', async ({ page }) => {
+  // A page on a preview subdomain stands in for malicious preview code.
+  await page.goto(`http://noimage.localhost:${appPort}/`);
+  const sent = page.waitForResponse((response) => response.url().endsWith('/edge/reset'));
+  await page.evaluate(async (port) => {
+    await fetch(`http://localhost:${port}/api/previews/edge/reset`, {
+      method: 'POST',
+      mode: 'no-cors',
+    });
+  }, appPort);
+  expect((await sent).status()).toBe(403);
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`has no accessibility violations in ${colorScheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+    await page.getByRole('button', { name: 'Logs of feature-login' }).click();
+    await expect(page.getByLabel('Log output')).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  });
+}
+
+test('fits a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(await overflow()).toBeLessThanOrEqual(0);
+
+  await page.getByRole('button', { name: 'Logs of feature-login' }).click();
+  await expect(page.getByLabel('Log output')).toBeVisible();
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  await expect(page.getByRole('button', { name: 'Close' })).toBeInViewport();
+});

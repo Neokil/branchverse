@@ -1,0 +1,17 @@
+{
+  "pulls": [
+    { "number": 1, "title": "Add login", "branch": "feature/login", "sha": "1111111aaaa" },
+    { "number": 2, "title": "Broken service", "branch": "broken", "sha": "2222222bbbb" },
+    { "number": 3, "title": "Image not pushed yet", "branch": "noimage", "sha": "3333333cccc" },
+    {
+      "number": 4,
+      "title": "From a fork",
+      "branch": "from-fork",
+      "sha": "4444444dddd",
+      "fork": true
+    }
+  ],
+  "release": { "tag": "v1.0.0", "sha": "aaaaaaa1111" },
+  "edge": "eeeeeee1111",
+  "compose": "services:\n  web:\n    image: ghcr.io/acme/app:${BRANCHVERSE_TAG}\n    labels:\n      branchverse.port: 8080\n"
+}
