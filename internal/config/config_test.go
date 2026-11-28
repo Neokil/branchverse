@@ -85,7 +85,8 @@ func TestDefaults(t *testing.T) {
 	}
 	if cfg.Domain != "preview.example.com" || cfg.PollInterval != time.Minute || cfg.DeployTimeout != 10*time.Minute ||
 		cfg.ComposeFile != "compose.preview.yml" || cfg.PublicScheme != "https" || cfg.ListenAddr != ":8080" ||
-		cfg.DataDir != "/data" || cfg.DockerBinary != "docker" || cfg.Container != "" || cfg.GitHubToken != "" {
+		cfg.DataDir != "/data" || cfg.DockerBinary != "docker" || cfg.Container != "" || cfg.GitHubToken != "" ||
+		cfg.ImageCleanupAfter != 7*24*time.Hour {
 		t.Errorf("config = %+v", cfg)
 	}
 	if got := cfg.GitHubWebURL(); got != "https://github.com/acme/app" {
@@ -131,6 +132,15 @@ func TestImageNames(t *testing.T) {
 	}
 }
 
+func TestImageCleanupCanBeDisabled(t *testing.T) {
+	for _, value := range []string{"0", `"0"`, "0s"} {
+		cfg, err := config.Load(system(false), write(t, "image_cleanup_after: "+value))
+		if err != nil || cfg.ImageCleanupAfter != 0 {
+			t.Errorf("%s = %s, %v", value, cfg.ImageCleanupAfter, err)
+		}
+	}
+}
+
 func TestContainerDetection(t *testing.T) {
 	for value, want := range map[string]string{`""`: "abc123", "none": "", "named": "named"} {
 		cfg, err := config.Load(system(true), write(t, "container: "+value))
@@ -172,6 +182,8 @@ func TestInvalidValues(t *testing.T) {
 		{[]string{"domain: example.com:8080"}, "domain must"},
 		{[]string{"poll_interval: 10ms"}, "poll_interval"},
 		{[]string{"deploy_timeout: soon"}, "deploy_timeout"},
+		{[]string{"image_cleanup_after: 7d"}, "image_cleanup_after"},
+		{[]string{"image_cleanup_after: -1h"}, "image_cleanup_after"},
 		{[]string{"public_scheme: ftp"}, "public_scheme"},
 		{[]string{`listen_address: "8080"`}, "listen_address"},
 		{[]string{"github_api_url: api.github.com"}, "github_api_url"},

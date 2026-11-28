@@ -183,6 +183,9 @@ type Engine interface {
 	// ImageRevision returns the revision label of a local image, or "" if it
 	// has none.
 	ImageRevision(ctx context.Context, image string) (string, error)
+	// PruneImages deletes the images that no container uses and that were built
+	// longer ago than olderThan.
+	PruneImages(ctx context.Context, olderThan time.Duration) error
 	Logs(ctx context.Context, project string, tail int) (string, error)
 }
 

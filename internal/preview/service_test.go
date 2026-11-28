@@ -78,7 +78,10 @@ type fakeEngine struct {
 	// revisions are the revision labels by image; revisionErr fails reading them.
 	revisions   map[string]string
 	revisionErr error
-	onUp        func(project string)
+	// prunes are the ages given to PruneImages.
+	prunes   []time.Duration
+	pruneErr error
+	onUp     func(project string)
 }
 
 func (f *fakeEngine) record(call, project string) {
@@ -145,6 +148,14 @@ func (f *fakeEngine) ImageRevision(_ context.Context, image string) (string, err
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.revisions[image], f.revisionErr
+}
+
+func (f *fakeEngine) PruneImages(_ context.Context, olderThan time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prunes = append(f.prunes, olderThan)
+	f.calls = append(f.calls, "prune images")
+	return f.pruneErr
 }
 
 func (f *fakeEngine) Logs(_ context.Context, project string, tail int) (string, error) {
@@ -334,6 +345,46 @@ func TestImageOutdatedAcceptsShortCommits(t *testing.T) {
 		if p.ImageOutdated() != want {
 			t.Errorf("ImageOutdated(%q) = %v, want %v", revision, !want, want)
 		}
+	}
+}
+
+func TestUnusedImagesAreCleanedUp(t *testing.T) {
+	f := newFixture(t, func(c *preview.Config) { c.ImageCleanupAfter = 48 * time.Hour })
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	f.service.SetClock(func() time.Time { return now })
+
+	// Nothing is deleted while it is unknown which previews should exist.
+	f.source.err = errors.New("GitHub is down")
+	if err := f.service.Reconcile(context.Background()); err == nil {
+		t.Fatal("Reconcile hid the error")
+	}
+	if len(f.engine.prunes) != 0 {
+		t.Fatalf("prunes = %v", f.engine.prunes)
+	}
+
+	f.source.err = nil
+	f.engine.pruneErr = errors.New("daemon busy")
+	f.sync(t)
+	if got := f.engine.calls[len(f.engine.calls)-1]; got != "prune images" {
+		t.Errorf("last call = %q, images must be deleted after the deployments", got)
+	}
+	now = now.Add(59 * time.Minute)
+	f.sync(t)
+	if want := []time.Duration{48 * time.Hour}; !slices.Equal(f.engine.prunes, want) {
+		t.Errorf("prunes = %v, want %v", f.engine.prunes, want)
+	}
+	now = now.Add(time.Minute)
+	f.sync(t)
+	if len(f.engine.prunes) != 2 {
+		t.Errorf("prunes after an hour = %v", f.engine.prunes)
+	}
+}
+
+func TestImageCleanupCanBeDisabled(t *testing.T) {
+	f := newFixture(t)
+	f.sync(t)
+	if len(f.engine.prunes) != 0 {
+		t.Errorf("prunes = %v", f.engine.prunes)
 	}
 }
 

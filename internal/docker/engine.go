@@ -230,6 +230,12 @@ func (e *Engine) ImageRevision(ctx context.Context, image string) (string, error
 	return labels[revisionLabel], nil
 }
 
+// PruneImages implements preview.Engine. It affects every image on the host.
+func (e *Engine) PruneImages(ctx context.Context, olderThan time.Duration) error {
+	_, err := e.run(ctx, "image", "prune", "--all", "--force", "--filter", "until="+olderThan.String())
+	return err
+}
+
 // Logs implements preview.Engine.
 func (e *Engine) Logs(ctx context.Context, project string, tail int) (string, error) {
 	args, err := e.composeArgs(project)

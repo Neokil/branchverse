@@ -105,7 +105,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 	service := preview.NewService(preview.Config{
 		Domain: cfg.Domain, PublicScheme: cfg.PublicScheme, ComposeFile: cfg.ComposeFile, Image: cfg.Image,
 		Persistent: preview.PersistentPreviews(cfg.PersistentBranches),
-		Interval:   cfg.PollInterval, DeployTimeout: cfg.DeployTimeout,
+		Interval:   cfg.PollInterval, DeployTimeout: cfg.DeployTimeout, ImageCleanupAfter: cfg.ImageCleanupAfter,
 	},
 		github.New(github.Options{
 			APIURL: cfg.GitHubAPIURL, Repository: cfg.Repository, Token: cfg.GitHubToken, EdgeBranch: cfg.EdgeBranch,

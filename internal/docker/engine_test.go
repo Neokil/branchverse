@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Neokil/branchverse/internal/docker"
 	"github.com/Neokil/branchverse/internal/preview"
@@ -100,6 +101,16 @@ func TestEngine(t *testing.T) {
 				"image inspect --format {{json .Config.Labels}} -- "+image+"\t") {
 				t.Errorf("call = %q", recorded[0])
 			}
+		}
+	})
+
+	t.Run("prune unused images", func(t *testing.T) {
+		if err := engine.PruneImages(ctx, 168*time.Hour); err != nil {
+			t.Fatalf("PruneImages: %v", err)
+		}
+		if recorded := calls(t, binary); !strings.HasPrefix(recorded[0],
+			"image prune --all --force --filter until=168h0m0s\t") {
+			t.Errorf("call = %q", recorded[0])
 		}
 	})
 

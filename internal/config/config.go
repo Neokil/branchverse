@@ -43,10 +43,12 @@ type Config struct {
 	ComposeFile   string
 	PollInterval  time.Duration
 	DeployTimeout time.Duration
-	ListenAddr    string
-	DataDir       string
-	PublicScheme  string
-	DockerBinary  string
+	// ImageCleanupAfter is zero if unused images are kept.
+	ImageCleanupAfter time.Duration
+	ListenAddr        string
+	DataDir           string
+	PublicScheme      string
+	DockerBinary      string
 	// PersistentBranches always have a preview. "latest" and "edge" are special.
 	PersistentBranches []string
 	// Container is the Docker container Branchverse runs in, if any.
@@ -67,6 +69,7 @@ type file struct {
 	GitHubAPIURL       string   `yaml:"github_api_url"`
 	PollInterval       string   `yaml:"poll_interval"`
 	DeployTimeout      string   `yaml:"deploy_timeout"`
+	ImageCleanupAfter  string   `yaml:"image_cleanup_after"`
 	ListenAddress      string   `yaml:"listen_address"`
 	DataDir            string   `yaml:"data_dir"`
 	Container          string   `yaml:"container"`
@@ -183,8 +186,10 @@ func (f file) config(system System, dir string) (Config, error) {
 		PollInterval:  duration("poll_interval", f.PollInterval, minPollInterval),
 		DeployTimeout: duration("deploy_timeout", f.DeployTimeout, time.Second),
 		ListenAddr:    strings.TrimSpace(f.ListenAddress),
-		DataDir:       resolve(strings.TrimSpace(f.DataDir)),
-		DockerBinary:  strings.TrimSpace(f.DockerBinary),
+		// Zero disables the cleanup.
+		ImageCleanupAfter: duration("image_cleanup_after", f.ImageCleanupAfter, 0),
+		DataDir:           resolve(strings.TrimSpace(f.DataDir)),
+		DockerBinary:      strings.TrimSpace(f.DockerBinary),
 	}
 
 	if !repositoryPattern.MatchString(cfg.Repository) {

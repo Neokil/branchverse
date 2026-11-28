@@ -23,6 +23,7 @@ var commitPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
 const (
 	maxMessageLength = 1000
 	parallelDeploys  = 4
+	cleanupInterval  = time.Hour
 )
 
 // Config are the settings of the service.
@@ -37,6 +38,9 @@ type Config struct {
 	Persistent    Persistent
 	Interval      time.Duration
 	DeployTimeout time.Duration
+	// ImageCleanupAfter is the age from which unused images are deleted; zero
+	// keeps them.
+	ImageCleanupAfter time.Duration
 }
 
 // SyncState describes the last attempts to read the repository.
@@ -57,6 +61,10 @@ type Service struct {
 
 	// reconciling prevents two overlapping runs.
 	reconciling sync.Mutex
+	lastCleanup time.Time
+	// images is shared by deployments and held alone by the image cleanup, so
+	// an image is not deleted between being pulled and being started.
+	images sync.RWMutex
 	// snapshots numbers the reads of the repository in the order they started.
 	snapshots atomic.Uint64
 	// queue holds the names of the previews that wait for a refresh.
@@ -176,6 +184,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	}
 	runBounded(removals)
 	runBounded(jobs)
+	s.cleanImages(ctx)
 	return ctx.Err()
 }
 
@@ -200,6 +209,8 @@ func (s *Service) apply(ctx context.Context, target Target, sequence uint64) {
 		s.logger.Error("save preview", "preview", p.Name, "error", err)
 		return
 	}
+	s.images.RLock()
+	defer s.images.RUnlock()
 	s.deploy(ctx, p)
 }
 
@@ -218,6 +229,23 @@ func (s *Service) retire(ctx context.Context, name string, sequence uint64) {
 		return
 	}
 	s.remove(ctx, p)
+}
+
+// cleanImages deletes old unused images, at most once per interval. The caller
+// holds reconciling.
+func (s *Service) cleanImages(ctx context.Context) {
+	now := s.now()
+	if s.config.ImageCleanupAfter <= 0 || ctx.Err() != nil || now.Sub(s.lastCleanup) < cleanupInterval {
+		return
+	}
+	s.images.Lock()
+	defer s.images.Unlock()
+	s.lastCleanup = now
+	opCtx, cancel := context.WithTimeout(ctx, s.config.DeployTimeout)
+	defer cancel()
+	if err := s.engine.PruneImages(opCtx, s.config.ImageCleanupAfter); err != nil && ctx.Err() == nil {
+		s.logger.Warn("delete unused images", "error", err)
+	}
 }
 
 // claim waits until no other operation works on the preview. newest is false if
