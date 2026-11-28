@@ -1,0 +1,182 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+
+import { json, overview, preview, stubApi } from '../../test/api';
+import { PreviewDashboard } from './PreviewDashboard';
+
+function card(name: string) {
+  return screen.findByRole('article', { name });
+}
+
+describe('PreviewDashboard', () => {
+  it('shows that it is loading', () => {
+    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    render(<PreviewDashboard />);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading previews');
+  });
+
+  it('lists previews with links, status and details', async () => {
+    stubApi(() =>
+      json(
+        overview({
+          previews: [
+            preview({
+              name: 'latest',
+              kind: 'latest',
+              ref: '',
+              commit: '',
+              status: 'waiting',
+              message: 'No release has been published yet.',
+              available: false,
+              deployedAt: null,
+              pullRequest: null,
+            }),
+            preview({ name: 'edge', kind: 'edge', ref: 'main', pullRequest: null }),
+            preview(),
+          ],
+        }),
+      ),
+    );
+    render(<PreviewDashboard />);
+
+    const pullRequest = await card('feature-login');
+    expect(within(pullRequest).getByRole('link', { name: 'feature-login' })).toHaveAttribute(
+      'href',
+      'https://feature-login.example.com',
+    );
+    expect(within(pullRequest).getByRole('link', { name: '#7 Add login' })).toBeVisible();
+    expect(pullRequest).toHaveTextContent('Running');
+    expect(pullRequest).toHaveTextContent('feature/login 0123456');
+    expect(pullRequest).toHaveTextContent('5 minutes ago');
+
+    const latest = await card('latest');
+    expect(within(latest).queryByRole('link')).not.toBeInTheDocument();
+    expect(latest).toHaveTextContent('Waiting');
+    expect(latest).toHaveTextContent('No release has been published yet.');
+    expect(latest).toHaveTextContent('Never');
+    expect(await card('edge')).toHaveTextContent('Default branch');
+  });
+
+  it('explains an empty list', async () => {
+    stubApi(() => json(overview({ previews: [], sync: { lastSuccessAt: null, error: '' } })));
+    render(<PreviewDashboard />);
+    expect(await screen.findByText(/No previews yet/)).toBeVisible();
+  });
+
+  it('recovers from a failed first load', async () => {
+    let failing = true;
+    stubApi(() =>
+      failing
+        ? json({ error: { code: 'internal', message: 'Database unavailable.' } }, 500)
+        : json(overview()),
+    );
+    render(<PreviewDashboard />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Database unavailable.');
+
+    failing = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await card('feature-login')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the list while updates fail and recovers on its own', async () => {
+    let failing = false;
+    stubApi(() => (failing ? new Response('', { status: 502 }) : json(overview())));
+    render(<PreviewDashboard pollInterval={20} />);
+    await card('feature-login');
+
+    failing = true;
+    expect(await screen.findByRole('alert')).toHaveTextContent('may be out of date');
+    expect(screen.getByRole('article', { name: 'feature-login' })).toBeVisible();
+
+    failing = false;
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  it('warns when the repository cannot be read', async () => {
+    stubApi(() =>
+      json(overview({ sync: { lastSuccessAt: null, error: 'GitHub rate limit exceeded' } })),
+    );
+    render(<PreviewDashboard />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('GitHub rate limit exceeded');
+  });
+
+  it('resets only after confirmation', async () => {
+    const requests = stubApi((_, method) =>
+      method === 'POST' ? new Response(null, { status: 202 }) : json(overview()),
+    );
+    const user = userEvent.setup();
+    render(<PreviewDashboard />);
+    const open = await screen.findByRole('button', { name: 'Reset data of feature-login' });
+
+    await user.click(open);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(requests.filter((r) => r.startsWith('POST'))).toEqual([]);
+    expect(open).toHaveFocus();
+
+    await user.click(open);
+    await user.click(screen.getByRole('button', { name: 'Delete data and redeploy' }));
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(requests).toContain('POST /api/previews/feature-login/reset');
+  });
+
+  it('keeps the dialog open when a reset fails', async () => {
+    stubApi((_, method) =>
+      method === 'POST'
+        ? json({ error: { code: 'removing', message: 'The preview is being removed.' } }, 409)
+        : json(overview()),
+    );
+    const user = userEvent.setup();
+    render(<PreviewDashboard />);
+    await user.click(await screen.findByRole('button', { name: 'Reset data of feature-login' }));
+    await user.click(screen.getByRole('button', { name: 'Delete data and redeploy' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('being removed');
+    expect(screen.getByRole('button', { name: 'Delete data and redeploy' })).toBeEnabled();
+  });
+
+  it.each([
+    ['removing', false],
+    ['running', true],
+  ] as const)('disables reset while %s (pending: %s)', async (status, resetPending) => {
+    stubApi(() => json(overview({ previews: [preview({ status, resetPending })] })));
+    render(<PreviewDashboard />);
+    expect(
+      await screen.findByRole('button', { name: 'Reset data of feature-login' }),
+    ).toBeDisabled();
+  });
+
+  it('shows logs, with retry after a failure', async () => {
+    let failing = true;
+    stubApi((path) => {
+      if (!path.endsWith('/logs')) return json(overview());
+      return failing
+        ? json({ error: { code: 'logs_unavailable', message: 'No logs right now.' } }, 502)
+        : json({ name: 'feature-login', logs: 'server ready' });
+    });
+    const user = userEvent.setup();
+    render(<PreviewDashboard />);
+    await user.click(await screen.findByRole('button', { name: 'Logs of feature-login' }));
+    expect(await screen.findByText('No logs right now.')).toBeVisible();
+
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Reload logs' }));
+    expect(await screen.findByLabelText('Log output')).toHaveTextContent('server ready');
+
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('explains empty logs', async () => {
+    stubApi((path) => (path.endsWith('/logs') ? json({ name: 'x', logs: '' }) : json(overview())));
+    render(<PreviewDashboard />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Logs of feature-login' }));
+    expect(await screen.findByText('No log output yet.')).toBeVisible();
+  });
+});

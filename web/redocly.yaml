@@ -1,0 +1,6 @@
+extends:
+  - recommended
+rules:
+  # Reading the overview and the health check have no client errors to declare.
+  operation-4xx-response: off
+telemetry: off
