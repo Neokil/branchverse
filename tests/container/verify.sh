@@ -14,7 +14,7 @@ domain=preview.test
 base=http://127.0.0.1:18080
 fake=http://127.0.0.1:18081
 token=container-test-token
-busybox=busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+busybox=busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
 github_pid=
 
 step() { printf '\n=== %s\n' "$*"; }
@@ -136,7 +136,7 @@ contains "created a configuration file" <<<"$output" || fail "unexpected output:
 
 step "registry, fake GitHub and deployment"
 docker run -d --name bv-test-registry -p 127.0.0.1:5000:5000 \
-  registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e >/dev/null
+  registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c >/dev/null
 wait_for "the registry" curl -fsS http://127.0.0.1:5000/v2/
 push_app latest latest-1
 push_app edge edge-1 0000000

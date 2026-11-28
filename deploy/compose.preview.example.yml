@@ -17,7 +17,7 @@ services:
     mem_limit: 512m
 
   db:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: preview
@@ -27,7 +27,7 @@ services:
       interval: 5s
       retries: 20
     volumes:
-      - database:/var/lib/postgresql/data
+      - database:/var/lib/postgresql
     restart: unless-stopped
     mem_limit: 256m
 

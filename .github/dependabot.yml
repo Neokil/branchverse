@@ -10,14 +10,6 @@ updates:
     schedule: { interval: weekly }
     groups:
       npm: { patterns: ["*"], update-types: [minor, patch] }
-    ignore:
-      # The type generator and lint plugins do not support these majors yet.
-      - dependency-name: typescript
-        update-types: [version-update:semver-major]
-      - dependency-name: eslint
-        update-types: [version-update:semver-major]
-      - dependency-name: "@eslint/js"
-        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }

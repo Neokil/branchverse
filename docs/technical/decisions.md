@@ -28,4 +28,5 @@
 | SQLite (pure Go driver). | One process, little data, static binary. | One instance only. |
 | Standard library GitHub client. | Few endpoints do not justify a dependency. | Pagination and limits are handled here. |
 | A round waits for all its previews. | Simple scheduling. | A slow deployment delays the next round. |
-| TypeScript 5.9 and ESLint 9, not the newest majors. | The type generator and lint plugins do not support them yet. | Revisit when they do. |
+| TypeScript 7 checks the types; its compatibility package for TypeScript 6 serves the tools. | The type generator and linter need the old compiler API. | Two compilers are installed. |
+| Override the peer versions of the type generator and the accessibility lint plugin. | They work with TypeScript 6 and ESLint 10 but do not declare it. | Remove the overrides in `web/package.json` once they do. |
