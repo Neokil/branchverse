@@ -48,7 +48,7 @@ deploy_timeout: 10m
 # Images that no container uses are deleted once they are older than this,
 # counted from when they were built. This affects every image on the host. 0
 # keeps all images.
-image_cleanup_after: 168h
+image_cleanup_after: 24h
 
 # Address of the HTTP server.
 listen_address: ":8080"

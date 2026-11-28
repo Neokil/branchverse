@@ -116,26 +116,6 @@ func (g *gateway) rewrite(request *httputil.ProxyRequest) {
 	request.SetXForwarded()
 	// TLS ends at the proxy in front, so the connection itself does not tell.
 	request.Out.Header.Set("X-Forwarded-Proto", g.options.PublicScheme)
-	removeAccessToken(request.Out.Header)
-}
-
-// removeAccessToken keeps the Cloudflare Access session of the visitor away
-// from the code of a preview, which could otherwise reuse it.
-func removeAccessToken(header http.Header) {
-	header.Del("Cf-Access-Jwt-Assertion")
-	var kept []string
-	for _, line := range header.Values("Cookie") {
-		for cookie := range strings.SplitSeq(line, ";") {
-			cookie = strings.TrimSpace(cookie)
-			if cookie != "" && !strings.HasPrefix(cookie, "CF_Authorization") {
-				kept = append(kept, cookie)
-			}
-		}
-	}
-	header.Del("Cookie")
-	if len(kept) > 0 {
-		header.Set("Cookie", strings.Join(kept, "; "))
-	}
 }
 
 var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>

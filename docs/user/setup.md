@@ -118,10 +118,8 @@ the same host. A proxy in a container can instead join the network
 `branchverse_default` and use `http://branchverse:8080`. Do not publish the port
 on an address that others, including previews, can reach.
 
-If your access control keeps its session in a cookie for the whole domain, or in
-the `Authorization` header, let the proxy remove it before forwarding. Otherwise
-the code of a preview receives it; see
-[security](../technical/architecture.md#security).
+Requests reach previews with all their cookies and headers, including those of
+your access control, so the code of a preview can read them.
 
 Set up access control **before** the DNS records lead to the server.
 

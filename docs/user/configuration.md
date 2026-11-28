@@ -32,7 +32,7 @@ Relative paths start at the directory of the file.
 | `github_api_url` | `https://api.github.com` | For GitHub Enterprise: `https://host/api/v3`. |
 | `poll_interval` | `60s` | How often GitHub and the registry are checked; at least `1s`. |
 | `deploy_timeout` | `10m` | Limit for deploying or removing one preview. Starting the containers is limited to 5 minutes. |
-| `image_cleanup_after` | `168h` | Unused images are deleted once they are this old, see [cleaning up](operations.md#cleaning-up). `0` keeps them. |
+| `image_cleanup_after` | `24h` | Unused images are deleted once they are this old, see [cleaning up](operations.md#cleaning-up). `0` keeps them. |
 | `listen_address` | `:8080` | Address of the HTTP server. In a container, connections arriving on [preview networks](../technical/architecture.md#security) are refused whatever it is. |
 | `data_dir` | `/data` | Database and rendered Compose files. Must persist. |
 | `container` | detected | Name of the container Branchverse runs in, which it connects to preview networks. The detection uses the host name, so set this if you set a custom `hostname`. `none` if it does not run in a container. |

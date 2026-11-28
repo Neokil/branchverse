@@ -7,7 +7,8 @@
 | The application image is a setting; the tag comes from the branch. | One place names the registry. | At least one service must use `${BRANCHVERSE_APP_IMAGE}`. |
 | Detect new images by pulling every interval. | Works with any registry and needs no registry API. | Registries that count checks may need a longer interval. |
 | The revision label is optional. | Not every CI sets it. | Without it, the overview cannot tell whether an image is current. |
-| Delete unused images older than a week. | The host serves Branchverse only. | The age counts from the build; other unused images are deleted too. |
+| Delete unused images built more than a day ago. | The host serves Branchverse only, and a deleted image can be pulled again. | The age counts from the build; other unused images are deleted too. |
+| Requests reach previews with all their cookies and headers. | Simplicity; whoever can open a preview is trusted. | Preview code can read what the access control sends, including a session for the whole domain. |
 | Subdomains instead of `/branch` paths. | Applications need no base path support. | Needs wildcard DNS and a wildcard certificate. |
 | One Compose project per preview, file read from the branch. | A branch can change its services. | The file is untrusted and passes an allow-list. |
 | Re-serialise the validated model as JSON. | What is checked is exactly what runs. | Only Branchverse variables can be interpolated. |

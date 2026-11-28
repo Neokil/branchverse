@@ -108,7 +108,6 @@ they do not make containers a sandbox against a determined attacker.
 | In a container, only connections to loopback or to an address of a network that existed at start are accepted. Preview networks never count. | Previews cannot call Branchverse and bypass the access control, also on networks joined later. |
 | Cross-origin protection on the API. | Pages on preview subdomains cannot reset data or manage the API key. |
 | Refresh needs an API key of 256 random bits; only its SHA-256 is stored, and wrong keys are limited. | The path may be exempt from access control. |
-| `Cf-Access-Jwt-Assertion` and the `CF_Authorization` cookie, which carry Cloudflare Access sessions, are removed from requests to previews. | Preview code cannot replay such a session. |
 | Configuration file readable by its owner only. | Protects the GitHub token. |
 | Scratch image, non-root user, read-only filesystem, no capabilities. | Small attack surface. |
 | Bounded request bodies, concurrent log requests and waiting refreshes, timeouts. | Limited resource use. |
@@ -121,8 +120,8 @@ they do not make containers a sandbox against a determined attacker.
   8080 can use the overview page, including everything on the front network. A port
   published on another address than loopback may also be reachable for previews
   through the host.
-- **Sessions of other access proxies**, in cookies for the whole domain or in the
-  `Authorization` header, reach preview code unless the proxy removes them.
+- **Sessions of the access control**, in cookies for the whole domain or in
+  headers, reach preview code, which could reuse them.
 - Preview subdomains share the registrable domain. An application can set
   cookies for the parent domain.
 - Containers may run as root inside, and CPU, memory and disk use is unlimited

@@ -96,9 +96,7 @@ func TestForwardedRequest(t *testing.T) {
 
 	request := httptest.NewRequest(http.MethodPost, "/path?q=1", strings.NewReader("payload"))
 	request.Host = "feat.example.com"
-	request.Header.Set("Cookie", "session=1; CF_Authorization=secret; CF_AppSession=x; other=2")
-	request.Header.Set("Cf-Access-Jwt-Assertion", "secret")
-	request.Header.Set("Cf-Access-Authenticated-User-Email", "someone@example.com")
+	request.Header.Set("Cookie", "session=1; other=2")
 	request.Header.Set("X-Forwarded-For", "203.0.113.7")
 	request.RemoteAddr = "10.0.0.2:5555"
 	handler.ServeHTTP(httptest.NewRecorder(), request)
@@ -111,12 +109,10 @@ func TestForwardedRequest(t *testing.T) {
 		{"url", got.URL.String(), "/path?q=1"},
 		{"host", got.Host, "feat.example.com"},
 		{"body", body, "payload"},
-		{"cookie", got.Header.Get("Cookie"), "session=1; CF_AppSession=x; other=2"},
-		{"access token", got.Header.Get("Cf-Access-Jwt-Assertion"), ""},
+		{"cookie", got.Header.Get("Cookie"), "session=1; other=2"},
 		{"forwarded for", got.Header.Get("X-Forwarded-For"), "203.0.113.7, 10.0.0.2"},
 		{"forwarded proto", got.Header.Get("X-Forwarded-Proto"), "https"},
 		{"forwarded host", got.Header.Get("X-Forwarded-Host"), "feat.example.com"},
-		{"access user", got.Header.Get("Cf-Access-Authenticated-User-Email"), "someone@example.com"},
 	}
 	for _, check := range checks {
 		if check.got != check.want {

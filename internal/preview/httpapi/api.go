@@ -187,8 +187,7 @@ func (a *api) reset(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		a.internal(w, "request reset", err)
 	default:
-		a.options.Logger.Info("reset requested", "preview", r.PathValue("name"),
-			"user", r.Header.Get("Cf-Access-Authenticated-User-Email"))
+		a.options.Logger.Info("reset requested", "preview", r.PathValue("name"))
 		w.WriteHeader(http.StatusAccepted)
 	}
 }

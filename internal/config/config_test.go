@@ -86,7 +86,7 @@ func TestDefaults(t *testing.T) {
 	if cfg.Domain != "preview.example.com" || cfg.PollInterval != time.Minute || cfg.DeployTimeout != 10*time.Minute ||
 		cfg.ComposeFile != "compose.preview.yml" || cfg.PublicScheme != "https" || cfg.ListenAddr != ":8080" ||
 		cfg.DataDir != "/data" || cfg.DockerBinary != "docker" || cfg.Container != "" || cfg.GitHubToken != "" ||
-		cfg.ImageCleanupAfter != 7*24*time.Hour {
+		cfg.ImageCleanupAfter != 24*time.Hour {
 		t.Errorf("config = %+v", cfg)
 	}
 	if got := cfg.GitHubWebURL(); got != "https://github.com/acme/app" {
