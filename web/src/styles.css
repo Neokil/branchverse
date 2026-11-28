@@ -170,6 +170,11 @@ dd.outdated {
   margin-top: 0;
 }
 
+/* All four buttons of a preview fit into one row of the narrowest column. */
+.card .actions button {
+  padding-inline: 0.7rem;
+}
+
 button {
   min-height: 2.25rem;
   padding: 0.3rem 0.9rem;
