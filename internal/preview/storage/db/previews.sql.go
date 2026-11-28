@@ -10,6 +10,45 @@ import (
 	"database/sql"
 )
 
+const addPreview = `-- name: AddPreview :exec
+INSERT INTO previews (
+    name, kind, ref, tag, commit_sha, pull_request, title, waiting, conflict,
+    status, message, web_port, image_id, deployed_commit, deployed_at_ms
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, '', '', NULL
+)
+ON CONFLICT (name) DO NOTHING
+`
+
+type AddPreviewParams struct {
+	Name        string
+	Kind        string
+	Ref         string
+	Tag         string
+	CommitSha   string
+	PullRequest int64
+	Title       string
+	Waiting     string
+	Conflict    string
+	Status      string
+}
+
+func (q *Queries) AddPreview(ctx context.Context, arg AddPreviewParams) error {
+	_, err := q.db.ExecContext(ctx, addPreview,
+		arg.Name,
+		arg.Kind,
+		arg.Ref,
+		arg.Tag,
+		arg.CommitSha,
+		arg.PullRequest,
+		arg.Title,
+		arg.Waiting,
+		arg.Conflict,
+		arg.Status,
+	)
+	return err
+}
+
 const deletePreview = `-- name: DeletePreview :exec
 DELETE FROM previews WHERE name = ?
 `

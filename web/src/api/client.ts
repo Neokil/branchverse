@@ -6,6 +6,8 @@ import type { components, paths } from './schema';
 export type Overview = components['schemas']['Overview'];
 export type Preview = components['schemas']['Preview'];
 export type PreviewStatus = Preview['status'];
+export type ApiKeyStatus = components['schemas']['ApiKeyStatus'];
+export type NewApiKey = components['schemas']['NewApiKey'];
 
 const TIMEOUT_MS = 20_000;
 
@@ -78,4 +80,17 @@ export async function getLogs(name: string, signal?: AbortSignal): Promise<strin
     signal,
   );
   return required(data).logs;
+}
+
+export async function getApiKey(signal?: AbortSignal): Promise<ApiKeyStatus> {
+  return required(await send((s) => client.GET('/api/api-key', { signal: s }), signal));
+}
+
+/** Replaces the current key. The returned key cannot be read again. */
+export async function createApiKey(): Promise<NewApiKey> {
+  return required(await send((signal) => client.POST('/api/api-key', { signal })));
+}
+
+export async function revokeApiKey(): Promise<void> {
+  await send((signal) => client.DELETE('/api/api-key', { parseAs: 'text', signal }));
 }

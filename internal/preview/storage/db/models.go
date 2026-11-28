@@ -8,6 +8,12 @@ import (
 	"database/sql"
 )
 
+type ApiKey struct {
+	ID          int64
+	Hash        string
+	CreatedAtMs int64
+}
+
 type Preview struct {
 	Name           string
 	Kind           string

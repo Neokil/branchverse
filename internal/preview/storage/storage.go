@@ -117,6 +117,48 @@ func (s *Store) Save(ctx context.Context, p preview.Preview) error {
 	return nil
 }
 
+// Add implements preview.Repository.
+func (s *Store) Add(ctx context.Context, p preview.Preview) error {
+	err := s.queries.AddPreview(ctx, db.AddPreviewParams{
+		Name: p.Name, Kind: string(p.Kind), Ref: p.Ref, Tag: p.Tag, CommitSha: p.Commit,
+		PullRequest: int64(p.PullRequest), Title: p.Title, Waiting: p.Waiting, Conflict: p.Conflict,
+		Status: string(p.Status),
+	})
+	if err != nil {
+		return fmt.Errorf("add preview: %w", err)
+	}
+	return nil
+}
+
+// APIKey implements preview.Repository.
+func (s *Store) APIKey(ctx context.Context) (preview.APIKey, error) {
+	row, err := s.queries.GetAPIKey(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return preview.APIKey{}, preview.ErrNoAPIKey
+	}
+	if err != nil {
+		return preview.APIKey{}, fmt.Errorf("query API key: %w", err)
+	}
+	return preview.APIKey{Hash: row.Hash, CreatedAt: time.UnixMilli(row.CreatedAtMs).UTC()}, nil
+}
+
+// SaveAPIKey implements preview.Repository.
+func (s *Store) SaveAPIKey(ctx context.Context, key preview.APIKey) error {
+	err := s.queries.SaveAPIKey(ctx, db.SaveAPIKeyParams{Hash: key.Hash, CreatedAtMs: key.CreatedAt.UnixMilli()})
+	if err != nil {
+		return fmt.Errorf("write API key: %w", err)
+	}
+	return nil
+}
+
+// DeleteAPIKey implements preview.Repository.
+func (s *Store) DeleteAPIKey(ctx context.Context) error {
+	if err := s.queries.DeleteAPIKey(ctx); err != nil {
+		return fmt.Errorf("delete API key: %w", err)
+	}
+	return nil
+}
+
 // SetResetRequested implements preview.Repository.
 func (s *Store) SetResetRequested(ctx context.Context, name string, requested bool) error {
 	var value int64

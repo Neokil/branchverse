@@ -121,3 +121,48 @@ func TestDataSurvivesReopenAndRestoreFromACopy(t *testing.T) {
 		}
 	}
 }
+
+func TestAddKeepsAnExistingPreview(t *testing.T) {
+	ctx := context.Background()
+	store := open(t, filepath.Join(t.TempDir(), "test.db"))
+	pending := preview.Preview{Target: sample().Target, Status: preview.StatusPending}
+	if err := store.Add(ctx, pending); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if got, err := store.Get(ctx, pending.Name); err != nil || !reflect.DeepEqual(got, pending) {
+		t.Fatalf("added = %+v, %v; want %+v", got, err, pending)
+	}
+	running := sample()
+	if err := store.Save(ctx, running); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Add(ctx, pending); err != nil {
+		t.Fatalf("second Add: %v", err)
+	}
+	if got, _ := store.Get(ctx, running.Name); !reflect.DeepEqual(got, running) {
+		t.Errorf("Add replaced the preview: %+v", got)
+	}
+}
+
+func TestAPIKey(t *testing.T) {
+	ctx := context.Background()
+	store := open(t, filepath.Join(t.TempDir(), "test.db"))
+	if _, err := store.APIKey(ctx); !errors.Is(err, preview.ErrNoAPIKey) {
+		t.Fatalf("APIKey = %v, want ErrNoAPIKey", err)
+	}
+	for _, hash := range []string{"first", "second"} {
+		want := preview.APIKey{Hash: hash, CreatedAt: time.UnixMilli(1_800_000_000_123).UTC()}
+		if err := store.SaveAPIKey(ctx, want); err != nil {
+			t.Fatalf("SaveAPIKey: %v", err)
+		}
+		if got, err := store.APIKey(ctx); err != nil || got != want {
+			t.Errorf("APIKey = %+v, %v; want %+v", got, err, want)
+		}
+	}
+	if err := store.DeleteAPIKey(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.APIKey(ctx); !errors.Is(err, preview.ErrNoAPIKey) {
+		t.Errorf("APIKey after delete = %v", err)
+	}
+}

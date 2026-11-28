@@ -30,9 +30,39 @@ type fakePreviews struct {
 	logsErr  error
 	block    chan struct{}
 
-	mu     sync.Mutex
-	resets []string
-	tail   int
+	authErr    error
+	refreshErr error
+	keyErr     error
+	key        *preview.APIKey
+
+	mu        sync.Mutex
+	resets    []string
+	tail      int
+	refreshed []string
+	revoked   int
+}
+
+func (f *fakePreviews) RequestRefresh(_ context.Context, branch string) ([]string, error) {
+	f.refreshed = append(f.refreshed, branch)
+	return []string{"feat"}, f.refreshErr
+}
+
+func (f *fakePreviews) Authorize(_ context.Context, key string) error {
+	if f.authErr == nil && key != "secret" {
+		return preview.ErrUnauthorized
+	}
+	return f.authErr
+}
+
+func (f *fakePreviews) APIKey(context.Context) (*preview.APIKey, error) { return f.key, f.keyErr }
+
+func (f *fakePreviews) CreateAPIKey(context.Context) (string, preview.APIKey, error) {
+	return "secret", preview.APIKey{Hash: "hash", CreatedAt: time.Unix(1_800_000_000, 0).UTC()}, f.keyErr
+}
+
+func (f *fakePreviews) RevokeAPIKey(context.Context) error {
+	f.revoked++
+	return f.keyErr
 }
 
 func (f *fakePreviews) List(context.Context) ([]preview.Preview, error) { return f.previews, f.listErr }
@@ -216,6 +246,77 @@ func TestLogRequestsAreBounded(t *testing.T) {
 	wg.Wait()
 	previews.block = nil
 	expect(t, call(t, router, h, http.MethodGet, "/api/previews/feat/logs"), 200)
+}
+
+func TestRefresh(t *testing.T) {
+	router := contract(t)
+	previews := &fakePreviews{}
+	h := handler(previews)
+	const target = "/api/hooks/refresh?branch=feature%2Flogin"
+
+	expect(t, call(t, router, h, http.MethodPost, target), 401, `"unauthorized"`)
+	expect(t, call(t, router, h, http.MethodPost, target, "X-API-Key", "wrong"), 401)
+	expect(t, call(t, router, h, http.MethodPost, target, "Authorization", "Bearer secret"), 401)
+	if len(previews.refreshed) != 0 {
+		t.Fatalf("an unauthorized request was executed: %v", previews.refreshed)
+	}
+
+	expect(t, call(t, router, h, http.MethodPost, target, "X-API-Key", "secret"), 202,
+		`"previews":[{"name":"feat","url":"https://feat.example.com"}]`)
+	if len(previews.refreshed) != 1 || previews.refreshed[0] != "feature/login" {
+		t.Errorf("refreshed = %v", previews.refreshed)
+	}
+	for _, bad := range []string{"/api/hooks/refresh", "/api/hooks/refresh?branch=",
+		"/api/hooks/refresh?branch=" + strings.Repeat("a", 256)} {
+		expect(t, call(t, router, h, http.MethodPost, bad, "X-API-Key", "secret"), 400, `"invalid_request"`)
+	}
+	// A preview page must not be able to use a key it got hold of.
+	expect(t, call(t, router, h, http.MethodPost, target, "X-API-Key", "secret", "Sec-Fetch-Site", "same-site"), 403)
+
+	for err, want := range map[error]struct {
+		status int
+		code   string
+	}{
+		preview.ErrUnknownBranch:     {404, "not_found"},
+		preview.ErrBusy:              {503, "busy"},
+		preview.ErrSourceUnavailable: {502, "repository_unavailable"},
+		errors.New("x"):              {500, "internal"},
+	} {
+		previews.refreshErr = err
+		expect(t, call(t, router, h, http.MethodPost, target, "X-API-Key", "secret"), want.status, want.code)
+	}
+	previews.authErr = preview.ErrTooManyAttempts
+	expect(t, call(t, router, h, http.MethodPost, target, "X-API-Key", "secret"), 429, `"too_many_requests"`)
+	previews.authErr = errors.New("database")
+	expect(t, call(t, router, h, http.MethodPost, target, "X-API-Key", "secret"), 500)
+}
+
+func TestAPIKeyManagement(t *testing.T) {
+	router := contract(t)
+	previews := &fakePreviews{}
+	h := handler(previews)
+
+	expect(t, call(t, router, h, http.MethodGet, "/api/api-key"), 200, `"createdAt":null`)
+	previews.key = &preview.APIKey{Hash: "hash", CreatedAt: time.Unix(1_800_000_000, 0).UTC()}
+	response := call(t, router, h, http.MethodGet, "/api/api-key")
+	expect(t, response, 200, `"createdAt":"2027-01-15T08:00:00Z"`)
+	if strings.Contains(response.Body.String(), "hash") {
+		t.Errorf("the hash was returned: %s", response.Body)
+	}
+	expect(t, call(t, router, h, http.MethodPost, "/api/api-key"), 201, `"key":"secret"`)
+	expect(t, call(t, router, h, http.MethodDelete, "/api/api-key"), 204)
+
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		expect(t, call(t, router, h, method, "/api/api-key", "Sec-Fetch-Site", "same-site"), 403)
+	}
+	if previews.revoked != 1 {
+		t.Errorf("revoked %d times", previews.revoked)
+	}
+
+	previews.keyErr = errors.New("database")
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
+		expect(t, call(t, router, h, method, "/api/api-key"), 500, `"internal"`)
+	}
 }
 
 func TestUnknownPath(t *testing.T) {

@@ -81,6 +81,101 @@ paths:
           $ref: "#/components/responses/Error"
         "502":
           $ref: "#/components/responses/Error"
+  /api/hooks/refresh:
+    post:
+      operationId: refreshBranch
+      summary: Deploy the previews of a branch now
+      description: >
+        Meant for CI, after it has pushed an image. The repository is read and
+        the previews of the branch are deployed in the background, without
+        waiting for the next scheduled round. Data is kept. This is the only
+        operation that needs the API key; a proxy may let it pass its own access
+        control.
+      security:
+        - apiKey: []
+      parameters:
+        - name: branch
+          in: query
+          required: true
+          description: >
+            Git branch name. "latest" and "edge" select these previews; the
+            branch behind edge selects it too.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+      responses:
+        "202":
+          description: The previews are being refreshed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Refresh"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          description: The request came from another origin.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/api-key:
+    get:
+      operationId: getApiKey
+      summary: Tell whether an API key exists
+      responses:
+        "200":
+          description: The key itself is never returned here.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyStatus"
+        "500":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createApiKey
+      summary: Create an API key, replacing the current one
+      responses:
+        "201":
+          description: The new key. It cannot be read again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NewApiKey"
+        "403":
+          description: The request came from another origin.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "500":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: revokeApiKey
+      summary: Revoke the API key
+      responses:
+        "204":
+          description: There is no key any more.
+        "403":
+          description: The request came from another origin.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "500":
+          $ref: "#/components/responses/Error"
   /healthz:
     get:
       operationId: getHealth
@@ -95,6 +190,11 @@ paths:
         "503":
           $ref: "#/components/responses/Error"
 components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
   parameters:
     Name:
       name: name
@@ -194,6 +294,42 @@ components:
           type: string
         url:
           type: string
+    Refresh:
+      type: object
+      additionalProperties: false
+      required: [previews]
+      properties:
+        previews:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, url]
+            properties:
+              name:
+                type: string
+              url:
+                type: string
+    ApiKeyStatus:
+      type: object
+      additionalProperties: false
+      required: [createdAt]
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Null if there is no key.
+    NewApiKey:
+      type: object
+      additionalProperties: false
+      required: [key, createdAt]
+      properties:
+        key:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
     Logs:
       type: object
       additionalProperties: false
@@ -223,6 +359,18 @@ components:
           properties:
             code:
               type: string
-              enum: [not_found, removing, invalid_request, too_many_requests, logs_unavailable, unavailable, internal]
+              enum:
+                [
+                  not_found,
+                  removing,
+                  invalid_request,
+                  unauthorized,
+                  too_many_requests,
+                  busy,
+                  logs_unavailable,
+                  repository_unavailable,
+                  unavailable,
+                  internal,
+                ]
             message:
               type: string

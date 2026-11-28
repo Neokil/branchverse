@@ -1,12 +1,13 @@
 import { useState } from 'react';
 
 import { RelativeTime } from '../../components/RelativeTime';
+import { ApiKeyDialog } from '../apikey/ApiKeyDialog';
 import { LogsDialog } from './LogsDialog';
 import { PreviewCard } from './PreviewCard';
 import { ResetDialog } from './ResetDialog';
 import { usePreviews } from './usePreviews';
 
-type Selection = { dialog: 'logs' | 'reset'; name: string } | null;
+type Selection = { dialog: 'logs' | 'reset'; name: string } | { dialog: 'apiKey' } | null;
 
 export function PreviewDashboard({ pollInterval }: { pollInterval?: number }) {
   const { overview, error, refresh } = usePreviews(pollInterval);
@@ -32,6 +33,14 @@ export function PreviewDashboard({ pollInterval }: { pollInterval?: number }) {
             </p>
           )}
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            setSelection({ dialog: 'apiKey' });
+          }}
+        >
+          API key
+        </button>
       </header>
 
       {error && (
@@ -79,6 +88,7 @@ export function PreviewDashboard({ pollInterval }: { pollInterval?: number }) {
         </ul>
       )}
 
+      {selection?.dialog === 'apiKey' && <ApiKeyDialog onClose={close} />}
       {selection?.dialog === 'logs' && <LogsDialog name={selection.name} onClose={close} />}
       {selection?.dialog === 'reset' && (
         <ResetDialog

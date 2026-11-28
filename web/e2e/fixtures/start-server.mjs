@@ -1,4 +1,5 @@
 // Starts Branchverse with empty data for the browser tests.
+import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

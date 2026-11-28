@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { appPort, githubUrl, paths } from './fixtures/environment';
+import { appPort, appUrl, githubUrl, paths } from './fixtures/environment';
 
 const initialState = JSON.parse(readFileSync(paths.state, 'utf8')) as {
   pulls: { number: number; title: string; branch: string; sha: string }[];
@@ -124,6 +124,37 @@ test('explains preview addresses that cannot be served', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Go to the overview' })).toBeVisible();
 });
 
+test('manages the API key with which a branch is refreshed', async ({ page, request }) => {
+  const refresh = (key: string, branch: string) =>
+    request.post(`${appUrl}/api/hooks/refresh`, {
+      params: { branch },
+      headers: { 'X-API-Key': key },
+    });
+
+  await page.getByRole('button', { name: 'API key' }).click();
+  const dialog = page.getByRole('dialog', { name: 'API key' });
+  await dialog.getByRole('button', { name: /Generate key|Replace key/ }).click();
+  const key = await dialog.getByLabel('New API key').inputValue();
+
+  const accepted = await refresh(key, 'feature/login');
+  expect(accepted.status()).toBe(202);
+  expect(await accepted.json()).toEqual({
+    previews: [{ name: 'feature-login', url: 'http://feature-login.localhost' }],
+  });
+  expect((await refresh(key, 'nothing')).status()).toBe(404);
+  expect((await refresh('bv_wrong', 'feature/login')).status()).toBe(401);
+
+  // The key is only shown once.
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'API key' }).click();
+  await expect(dialog).toContainText('A key was created');
+  await expect(dialog.getByLabel('New API key')).toHaveCount(0);
+
+  await dialog.getByRole('button', { name: 'Revoke key' }).click();
+  await expect(dialog).toContainText('There is no key yet.');
+  expect((await refresh(key, 'feature/login')).status()).toBe(401);
+});
+
 test('refuses a reset sent by a preview', async ({ page }) => {
   // A page on a preview subdomain stands in for malicious preview code.
   await page.goto(`http://noimage.localhost:${appPort}/`);
@@ -145,6 +176,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Logs of feature-login' }).click();
     await expect(page.getByLabel('Log output')).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'API key' }).click();
+    await page.getByRole('button', { name: /Generate key|Replace key/ }).click();
+    await expect(page.getByLabel('New API key')).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 }
 
@@ -158,4 +195,10 @@ test('fits a narrow screen', async ({ page }) => {
   await expect(page.getByLabel('Log output')).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(0);
   await expect(page.getByRole('button', { name: 'Close' })).toBeInViewport();
+
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'API key' }).click();
+  await page.getByRole('button', { name: /Generate key|Replace key/ }).click();
+  await expect(page.getByLabel('New API key')).toBeVisible();
+  expect(await overflow()).toBeLessThanOrEqual(0);
 });

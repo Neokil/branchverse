@@ -55,6 +55,45 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/hooks/refresh': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Deploy the previews of a branch now
+     * @description Meant for CI, after it has pushed an image. The repository is read and the previews of the branch are deployed in the background, without waiting for the next scheduled round. Data is kept. This is the only operation that needs the API key; a proxy may let it pass its own access control.
+     */
+    post: operations['refreshBranch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/api-key': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Tell whether an API key exists */
+    get: operations['getApiKey'];
+    put?: never;
+    /** Create an API key, replacing the current one */
+    post: operations['createApiKey'];
+    /** Revoke the API key */
+    delete: operations['revokeApiKey'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/healthz': {
     parameters: {
       query?: never;
@@ -122,6 +161,24 @@ export interface components {
       title: string;
       url: string;
     } | null;
+    Refresh: {
+      previews: {
+        name: string;
+        url: string;
+      }[];
+    };
+    ApiKeyStatus: {
+      /**
+       * Format: date-time
+       * @description Null if there is no key.
+       */
+      createdAt: string | null;
+    };
+    NewApiKey: {
+      key: string;
+      /** Format: date-time */
+      createdAt: string;
+    };
     Logs: {
       name: string;
       logs: string;
@@ -137,8 +194,11 @@ export interface components {
           | 'not_found'
           | 'removing'
           | 'invalid_request'
+          | 'unauthorized'
           | 'too_many_requests'
+          | 'busy'
           | 'logs_unavailable'
+          | 'repository_unavailable'
           | 'unavailable'
           | 'internal';
         message: string;
@@ -248,6 +308,124 @@ export interface operations {
       404: components['responses']['Error'];
       429: components['responses']['Error'];
       502: components['responses']['Error'];
+    };
+  };
+  refreshBranch: {
+    parameters: {
+      query: {
+        /** @description Git branch name. "latest" and "edge" select these previews; the branch behind edge selects it too. */
+        branch: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The previews are being refreshed. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Refresh'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      /** @description The request came from another origin. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/plain': string;
+        };
+      };
+      404: components['responses']['Error'];
+      429: components['responses']['Error'];
+      500: components['responses']['Error'];
+      502: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getApiKey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The key itself is never returned here. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiKeyStatus'];
+        };
+      };
+      500: components['responses']['Error'];
+    };
+  };
+  createApiKey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The new key. It cannot be read again. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['NewApiKey'];
+        };
+      };
+      /** @description The request came from another origin. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/plain': string;
+        };
+      };
+      500: components['responses']['Error'];
+    };
+  };
+  revokeApiKey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description There is no key any more. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The request came from another origin. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/plain': string;
+        };
+      };
+      500: components['responses']['Error'];
     };
   };
   getHealth: {

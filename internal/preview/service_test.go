@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,6 +26,8 @@ services:
 `
 
 type fakeSource struct {
+	// mu allows changes while the service runs.
+	mu       sync.Mutex
 	snapshot preview.Snapshot
 	err      error
 	files    map[string]string // by commit; commits not listed use composeFile
@@ -32,10 +35,24 @@ type fakeSource struct {
 }
 
 func (f *fakeSource) Snapshot(context.Context, preview.Persistent) (preview.Snapshot, error) {
-	return f.snapshot, f.err
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	snapshot := f.snapshot
+	snapshot.PullRequests = slices.Clone(snapshot.PullRequests)
+	snapshot.Branches = maps.Clone(snapshot.Branches)
+	return snapshot, f.err
+}
+
+// push moves the first pull request to a new commit.
+func (f *fakeSource) push(commit string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.snapshot.PullRequests[0].Commit = commit
 }
 
 func (f *fakeSource) File(_ context.Context, commit, _ string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.fileErr != nil {
 		return nil, f.fileErr
 	}
@@ -56,7 +73,7 @@ type fakeEngine struct {
 	upErr   map[string]error
 	rmErr   map[string]error
 	imageID string
-	onUp    func()
+	onUp    func(project string)
 }
 
 func (f *fakeEngine) record(call, project string) {
@@ -96,7 +113,7 @@ func (f *fakeEngine) Pull(_ context.Context, project string, _ []string) error {
 func (f *fakeEngine) Up(_ context.Context, project string) error {
 	f.record("up", project)
 	if f.onUp != nil {
-		f.onUp()
+		f.onUp(project)
 	}
 	return f.upErr[project]
 }
@@ -466,7 +483,7 @@ func TestFailedResetStaysRequested(t *testing.T) {
 func TestShutdownIsNotRecordedAsFailure(t *testing.T) {
 	f := newFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	f.engine.onUp = cancel
+	f.engine.onUp = func(string) { cancel() }
 	f.engine.upErr["bv-latest"] = context.Canceled
 	f.engine.upErr["bv-edge"] = context.Canceled
 	f.engine.upErr["bv-feat"] = context.Canceled

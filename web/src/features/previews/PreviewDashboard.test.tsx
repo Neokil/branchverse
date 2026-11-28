@@ -175,6 +175,19 @@ describe('PreviewDashboard', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('opens the API key dialog and returns to the button', async () => {
+    stubApi((path) => (path === '/api/api-key' ? json({ createdAt: null }) : json(overview())));
+    const user = userEvent.setup();
+    render(<PreviewDashboard />);
+    const open = screen.getByRole('button', { name: 'API key' });
+    await user.click(open);
+    expect(await screen.findByRole('dialog', { name: 'API key' })).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(open).toHaveFocus();
+  });
+
   it('explains empty logs', async () => {
     stubApi((path) => (path.endsWith('/logs') ? json({ name: 'x', logs: '' }) : json(overview())));
     render(<PreviewDashboard />);

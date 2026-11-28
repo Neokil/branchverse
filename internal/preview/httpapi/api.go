@@ -17,6 +17,8 @@ const (
 	defaultTail    = 200
 	maxTail        = 1000
 	maxLogRequests = 4
+	maxBranchName  = 255
+	apiKeyHeader   = "X-API-Key" //nolint:gosec // the name of a header, not a credential
 	maxBodySize    = 1024
 	requestTimeout = 20 * time.Second
 )
@@ -28,6 +30,11 @@ type Previews interface {
 	Logs(ctx context.Context, name string, tail int) (string, error)
 	URL(name string) string
 	SyncState() preview.SyncState
+	RequestRefresh(ctx context.Context, branch string) ([]string, error)
+	Authorize(ctx context.Context, apiKey string) error
+	APIKey(ctx context.Context) (*preview.APIKey, error)
+	CreateAPIKey(ctx context.Context) (string, preview.APIKey, error)
+	RevokeAPIKey(ctx context.Context) error
 }
 
 // Options configure the API.
@@ -82,6 +89,24 @@ type logsResponse struct {
 	Logs string `json:"logs"`
 }
 
+type refreshResponse struct {
+	Previews []refreshedPreview `json:"previews"`
+}
+
+type refreshedPreview struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+type apiKeyResponse struct {
+	CreatedAt *time.Time `json:"createdAt"`
+}
+
+type newAPIKeyResponse struct {
+	Key       string    `json:"key"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 type errorResponse struct {
 	Error errorDetail `json:"error"`
 }
@@ -92,13 +117,19 @@ type errorDetail struct {
 }
 
 // New returns the handler for the paths below /api/. Browsers may only change
-// state from the same origin; sibling preview subdomains are rejected.
+// state from the same origin; sibling preview subdomains are rejected. Paths
+// below /api/hooks/ are meant for machines and require the API key, so a proxy
+// may let them pass its own access control.
 func New(options Options) http.Handler {
 	a := &api{options: options, logSlots: make(chan struct{}, maxLogRequests)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/previews", a.list)
 	mux.HandleFunc("POST /api/previews/{name}/reset", a.reset)
 	mux.HandleFunc("GET /api/previews/{name}/logs", a.logs)
+	mux.HandleFunc("POST /api/hooks/refresh", a.refresh)
+	mux.HandleFunc("GET /api/api-key", a.apiKey)
+	mux.HandleFunc("POST /api/api-key", a.createAPIKey)
+	mux.HandleFunc("DELETE /api/api-key", a.revokeAPIKey)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		a.fail(w, http.StatusNotFound, "not_found", "Unknown API path.")
 	})
@@ -189,6 +220,77 @@ func (a *api) logs(w http.ResponseWriter, r *http.Request) {
 	default:
 		a.respond(w, http.StatusOK, logsResponse{Name: name, Logs: logs})
 	}
+}
+
+func (a *api) refresh(w http.ResponseWriter, r *http.Request) {
+	switch err := a.options.Previews.Authorize(r.Context(), r.Header.Get(apiKeyHeader)); {
+	case errors.Is(err, preview.ErrUnauthorized):
+		a.fail(w, http.StatusUnauthorized, "unauthorized", "Send a valid API key in the header "+apiKeyHeader+".")
+		return
+	case errors.Is(err, preview.ErrTooManyAttempts):
+		a.fail(w, http.StatusTooManyRequests, "too_many_requests", "Too many wrong API keys. Try again in a minute.")
+		return
+	case err != nil:
+		a.internal(w, "check API key", err)
+		return
+	}
+	branch := r.URL.Query().Get("branch")
+	if branch == "" || len(branch) > maxBranchName {
+		a.fail(w, http.StatusBadRequest, "invalid_request", "Name the branch in the query parameter branch.")
+		return
+	}
+
+	names, err := a.options.Previews.RequestRefresh(r.Context(), branch)
+	switch {
+	case errors.Is(err, preview.ErrUnknownBranch):
+		a.fail(w, http.StatusNotFound, "not_found", "No preview belongs to this branch.")
+	case errors.Is(err, preview.ErrBusy):
+		a.fail(w, http.StatusServiceUnavailable, "busy", "Too many refreshes are waiting. Try again later.")
+	case errors.Is(err, preview.ErrSourceUnavailable):
+		a.options.Logger.Warn("refresh", "branch", branch, "error", err)
+		a.fail(w, http.StatusBadGateway, "repository_unavailable", "The repository cannot be read.")
+	case err != nil:
+		a.internal(w, "request refresh", err)
+	default:
+		a.options.Logger.Info("refresh requested", "branch", branch, "previews", names)
+		response := refreshResponse{Previews: make([]refreshedPreview, 0, len(names))}
+		for _, name := range names {
+			response.Previews = append(response.Previews, refreshedPreview{Name: name, URL: a.options.Previews.URL(name)})
+		}
+		a.respond(w, http.StatusAccepted, response)
+	}
+}
+
+func (a *api) apiKey(w http.ResponseWriter, r *http.Request) {
+	key, err := a.options.Previews.APIKey(r.Context())
+	if err != nil {
+		a.internal(w, "read API key", err)
+		return
+	}
+	var response apiKeyResponse
+	if key != nil {
+		response.CreatedAt = &key.CreatedAt
+	}
+	a.respond(w, http.StatusOK, response)
+}
+
+func (a *api) createAPIKey(w http.ResponseWriter, r *http.Request) {
+	secret, key, err := a.options.Previews.CreateAPIKey(r.Context())
+	if err != nil {
+		a.internal(w, "create API key", err)
+		return
+	}
+	a.options.Logger.Info("API key created")
+	a.respond(w, http.StatusCreated, newAPIKeyResponse{Key: secret, CreatedAt: key.CreatedAt})
+}
+
+func (a *api) revokeAPIKey(w http.ResponseWriter, r *http.Request) {
+	if err := a.options.Previews.RevokeAPIKey(r.Context()); err != nil {
+		a.internal(w, "revoke API key", err)
+		return
+	}
+	a.options.Logger.Info("API key revoked")
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *api) notFound(w http.ResponseWriter) {

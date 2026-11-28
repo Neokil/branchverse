@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -50,16 +51,29 @@ type Service struct {
 
 	// reconciling prevents two overlapping runs.
 	reconciling sync.Mutex
+	// snapshots numbers the reads of the repository in the order they started.
+	snapshots atomic.Uint64
+	// queue holds the names of the previews that wait for a refresh.
+	queue chan string
+	// attempts guards failedAttempts.
+	attempts       sync.Mutex
+	failedAttempts []time.Time
 
 	mu    sync.Mutex
 	state SyncState
+	// locks lets one operation at a time work on a preview.
+	locks map[string]*sync.Mutex
+	// applied is the number of the newest snapshot used for a preview.
+	applied map[string]uint64
+	pending map[string]refreshJob
 }
 
 // NewService wires the service to its adapters.
 func NewService(config Config, source Source, engine Engine, repo Repository, logger *slog.Logger) *Service {
 	return &Service{
 		config: config, source: source, engine: engine, repo: repo, logger: logger,
-		now: time.Now, trigger: make(chan struct{}, 1),
+		now: time.Now, trigger: make(chan struct{}, 1), queue: make(chan string, maxPendingRefreshes),
+		locks: map[string]*sync.Mutex{}, applied: map[string]uint64{}, pending: map[string]refreshJob{},
 	}
 }
 
@@ -68,11 +82,17 @@ func Project(name string) string { return "bv-" + name }
 
 func edgeNetwork(name string) string { return Project(name) + "-edge" }
 
-// Run reconciles periodically and on demand until the context is cancelled.
+// Run reconciles periodically and on demand, and performs requested refreshes,
+// until the context is cancelled.
 func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(s.config.Interval)
 	defer ticker.Stop()
 	s.reconnect(ctx)
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	for range parallelDeploys {
+		workers.Go(func() { s.refreshWorker(ctx) })
+	}
 	for {
 		if err := s.Reconcile(ctx); err != nil && ctx.Err() == nil {
 			s.logger.Error("sync failed", "error", err)
@@ -113,6 +133,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	s.reconciling.Lock()
 	defer s.reconciling.Unlock()
 
+	sequence := s.snapshots.Add(1)
 	snapshot, err := s.snapshot(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -126,34 +147,93 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	}
 	s.setSyncSuccess()
 
-	byName := map[string]Preview{}
+	unwanted := map[string]bool{}
 	for _, p := range existing {
-		byName[p.Name] = p
+		unwanted[p.Name] = true
 	}
 
 	var jobs []func()
 	for _, target := range Plan(snapshot, s.config.Persistent) {
-		p, known := byName[target.Name]
-		delete(byName, target.Name)
-		if !known || p.Commit != target.Commit || p.Status == StatusRemoving {
-			p.Status, p.Message = StatusPending, ""
+		delete(unwanted, target.Name)
+		// New previews are listed at once, also while they wait for their turn.
+		if err := s.repo.Add(ctx, Preview{Target: target, Status: StatusPending}); err != nil {
+			return fmt.Errorf("add preview %s: %w", target.Name, err)
 		}
-		p.Target = target
-		if err := s.repo.Save(ctx, p); err != nil {
-			return fmt.Errorf("save preview %s: %w", p.Name, err)
-		}
-		jobs = append(jobs, func() { s.deploy(ctx, target.Name, p) })
+		jobs = append(jobs, func() { s.apply(ctx, target, sequence) })
 	}
 
 	// Remaining previews are no longer wanted. They go first, which frees
 	// resources before new previews start.
 	var removals []func()
-	for _, p := range byName {
-		removals = append(removals, func() { s.remove(ctx, p) })
+	for name := range unwanted {
+		removals = append(removals, func() { s.retire(ctx, name, sequence) })
 	}
 	runBounded(removals)
 	runBounded(jobs)
 	return ctx.Err()
+}
+
+// apply brings one preview in line with a target that was planned from the
+// snapshot with the given number.
+func (s *Service) apply(ctx context.Context, target Target, sequence uint64) {
+	release, newest := s.claim(target.Name, sequence)
+	defer release()
+	if !newest || ctx.Err() != nil {
+		return
+	}
+	p, err := s.repo.Get(ctx, target.Name)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		s.logger.Error("read preview", "preview", target.Name, "error", err)
+		return
+	}
+	if errors.Is(err, ErrNotFound) || p.Commit != target.Commit || p.Status == StatusRemoving {
+		p.Status, p.Message = StatusPending, ""
+	}
+	p.Target = target
+	if err := s.repo.Save(ctx, p); err != nil {
+		s.logger.Error("save preview", "preview", p.Name, "error", err)
+		return
+	}
+	s.deploy(ctx, p)
+}
+
+// retire removes a preview that the snapshot with the given number lacks.
+func (s *Service) retire(ctx context.Context, name string, sequence uint64) {
+	release, newest := s.claim(name, sequence)
+	defer release()
+	if !newest || ctx.Err() != nil {
+		return
+	}
+	p, err := s.repo.Get(ctx, name)
+	if err != nil {
+		if !errors.Is(err, ErrNotFound) {
+			s.logger.Error("read preview", "preview", name, "error", err)
+		}
+		return
+	}
+	s.remove(ctx, p)
+}
+
+// claim waits until no other operation works on the preview. newest is false if
+// a newer snapshot has been used for it already, which makes the operation
+// obsolete. release must be called in either case.
+func (s *Service) claim(name string, sequence uint64) (release func(), newest bool) {
+	s.mu.Lock()
+	lock, ok := s.locks[name]
+	if !ok {
+		lock = &sync.Mutex{}
+		s.locks[name] = lock
+	}
+	s.mu.Unlock()
+
+	lock.Lock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sequence < s.applied[name] {
+		return lock.Unlock, false
+	}
+	s.applied[name] = sequence
+	return lock.Unlock, true
 }
 
 func (s *Service) snapshot(ctx context.Context) (Snapshot, error) {
@@ -175,12 +255,7 @@ func runBounded(jobs []func()) {
 	wg.Wait()
 }
 
-func (s *Service) deploy(ctx context.Context, name string, p Preview) {
-	// A reset may have been requested since the list was read.
-	if current, err := s.repo.Get(ctx, name); err == nil {
-		p.ResetRequested = current.ResetRequested
-	}
-
+func (s *Service) deploy(ctx context.Context, p Preview) {
 	switch {
 	case p.Conflict != "":
 		s.finish(ctx, p, StatusFailed, p.Conflict)

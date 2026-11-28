@@ -41,6 +41,18 @@ var (
 	ErrFileNotFound = errors.New("file not found")
 	// ErrImageNotFound is returned by an Engine when an image is not published.
 	ErrImageNotFound = errors.New("image not found")
+	// ErrUnknownBranch is returned when no preview belongs to a branch.
+	ErrUnknownBranch = errors.New("no preview belongs to this branch")
+	// ErrBusy is returned when too many refreshes are waiting.
+	ErrBusy = errors.New("too many refreshes are waiting")
+	// ErrSourceUnavailable is returned when the repository cannot be read.
+	ErrSourceUnavailable = errors.New("the repository cannot be read")
+	// ErrNoAPIKey is returned by a Repository when there is no API key.
+	ErrNoAPIKey = errors.New("there is no API key")
+	// ErrUnauthorized is returned for a wrong or missing API key.
+	ErrUnauthorized = errors.New("the API key is not valid")
+	// ErrTooManyAttempts is returned after repeated attempts with wrong keys.
+	ErrTooManyAttempts = errors.New("too many attempts with a wrong API key")
 )
 
 // Target is the desired state of one preview.
@@ -166,4 +178,12 @@ type Repository interface {
 	Save(ctx context.Context, p Preview) error
 	SetResetRequested(ctx context.Context, name string, requested bool) error
 	Delete(ctx context.Context, name string) error
+	// Add creates a preview unless one of this name exists.
+	Add(ctx context.Context, p Preview) error
+
+	// APIKey returns ErrNoAPIKey if there is none.
+	APIKey(ctx context.Context) (APIKey, error)
+	// SaveAPIKey replaces the key.
+	SaveAPIKey(ctx context.Context, key APIKey) error
+	DeleteAPIKey(ctx context.Context) error
 }
