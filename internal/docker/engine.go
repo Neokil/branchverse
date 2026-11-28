@@ -3,9 +3,12 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,6 +50,42 @@ var _ preview.Engine = (*Engine)(nil)
 // New creates an engine that keeps its Compose models below dir.
 func New(binary, dir, self string) *Engine {
 	return &Engine{binary: binary, dir: dir, self: self}
+}
+
+// Addresses returns the addresses of the container Branchverse runs in, except
+// those on networks of previews, whose names all start with "bv-".
+func (e *Engine) Addresses(ctx context.Context) ([]netip.Addr, error) {
+	output, err := e.run(ctx, "container", "inspect", "--format", "{{json .NetworkSettings.Networks}}", e.self)
+	if err != nil {
+		return nil, err
+	}
+	var networks map[string]struct {
+		IPAddress         string
+		GlobalIPv6Address string
+	}
+	if err := json.Unmarshal([]byte(output), &networks); err != nil {
+		return nil, fmt.Errorf("decode the networks of %s: %w", e.self, err)
+	}
+	var addresses []netip.Addr
+	for _, name := range slices.Sorted(maps.Keys(networks)) {
+		if strings.HasPrefix(name, "bv-") {
+			continue
+		}
+		for _, raw := range []string{networks[name].IPAddress, networks[name].GlobalIPv6Address} {
+			if raw == "" {
+				continue
+			}
+			address, err := netip.ParseAddr(raw)
+			if err != nil {
+				return nil, fmt.Errorf("address of %s on %s: %w", e.self, name, err)
+			}
+			addresses = append(addresses, address)
+		}
+	}
+	if len(addresses) == 0 {
+		return nil, fmt.Errorf("container %s has no network of its own", e.self)
+	}
+	return addresses, nil
 }
 
 // Write implements preview.Engine.

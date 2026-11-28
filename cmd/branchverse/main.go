@@ -98,6 +98,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 		logger.Warn("no GitHub token set; only public repositories work and rate limits are low")
 	}
 
+	engine := docker.New(cfg.DockerBinary, stacks, cfg.Container)
 	service := preview.NewService(preview.Config{
 		Domain: cfg.Domain, PublicScheme: cfg.PublicScheme, ComposeFile: cfg.ComposeFile,
 		Interval: cfg.PollInterval, DeployTimeout: cfg.DeployTimeout,
@@ -105,8 +106,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 		github.New(github.Options{
 			APIURL: cfg.GitHubAPIURL, Repository: cfg.Repository, Token: cfg.GitHubToken, EdgeBranch: cfg.EdgeBranch,
 		}),
-		docker.New(cfg.DockerBinary, stacks, cfg.Container),
-		store, logger)
+		engine, store, logger)
 
 	dashboard := http.NewServeMux()
 	dashboard.Handle("/api/", httpapi.New(httpapi.Options{
@@ -129,6 +129,12 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.ListenAddr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
+	}
+
+	if cfg.Container != "" {
+		if listener, err = restrict(ctx, listener, engine, logger); err != nil {
+			return err
+		}
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -159,6 +165,17 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 	}
 	<-worker
 	return err
+}
+
+// restrict keeps previews from calling Branchverse over the networks it joins.
+func restrict(ctx context.Context, listener net.Listener, engine *docker.Engine, logger *slog.Logger) (net.Listener, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	addresses, err := engine.Addresses(ctx)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("read own networks: %w", err), listener.Close())
+	}
+	return gateway.Restrict(listener, addresses, logger), nil
 }
 
 func healthcheck(ctx context.Context, system config.System) error {

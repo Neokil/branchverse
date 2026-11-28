@@ -3,10 +3,12 @@ package docker_test
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -137,6 +139,27 @@ func TestEngine(t *testing.T) {
 		if err := engine.Up(cancelled, "bv-app"); !errors.Is(err, context.Canceled) {
 			t.Errorf("Up with cancelled context = %v", err)
 		}
+	})
+
+	t.Run("addresses exclude preview networks", func(t *testing.T) {
+		calls(t, binary) // forget the earlier calls
+		addresses, err := engine.Addresses(ctx)
+		if err != nil {
+			t.Fatalf("Addresses: %v", err)
+		}
+		want := []netip.Addr{netip.MustParseAddr("172.18.0.2"), netip.MustParseAddr("fd00::2")}
+		if !slices.Equal(addresses, want) {
+			t.Errorf("addresses = %v, want %v", addresses, want)
+		}
+		if recorded := calls(t, binary); !strings.HasPrefix(recorded[0],
+			"container inspect --format {{json .NetworkSettings.Networks}} self	") {
+			t.Errorf("call = %q", recorded[0])
+		}
+		// Without a network of its own nobody could reach Branchverse.
+		if _, err := docker.New(binary, dir, "lonely").Addresses(ctx); err == nil {
+			t.Error("Addresses accepted a container with preview networks only")
+		}
+		calls(t, binary)
 	})
 
 	t.Run("project names cannot escape the directory", func(t *testing.T) {

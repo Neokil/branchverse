@@ -1,4 +1,4 @@
-# Branchverse behind a Cloudflare Tunnel. Setup: docs/user/setup.md
+# Branchverse. Setup: docs/user/setup.md
 name: branchverse
 
 services:
@@ -16,12 +16,14 @@ services:
       BRANCHVERSE_EDGE_BRANCH: ${BRANCHVERSE_EDGE_BRANCH:-}
       BRANCHVERSE_POLL_INTERVAL: ${BRANCHVERSE_POLL_INTERVAL:-60s}
       BRANCHVERSE_GITHUB_TOKEN_FILE: /run/secrets/github_token
-      # Listen on the front network only, so that previews cannot call
-      # Branchverse and bypass Cloudflare Access. Do not change this.
-      BRANCHVERSE_LISTEN_ADDR: branchverse-front:8080
+    # Your reverse proxy connects here. Previews cannot use a port that is
+    # published on the loopback address.
+    ports: ["${BRANCHVERSE_BIND:-127.0.0.1:8080}:8080"]
     networks:
       default:
-        aliases: [branchverse-front]
+        # Keeps the published port on this network when Branchverse joins the
+        # networks of previews. Needs Docker 28 and Compose 2.33.1.
+        gw_priority: 1
     secrets: [github_token]
     volumes:
       - data:/data
@@ -32,17 +34,6 @@ services:
     tmpfs: [/tmp]
     pids_limit: 256
     stop_grace_period: 30s
-
-  cloudflared:
-    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
-    restart: unless-stopped
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    depends_on: [branchverse]
 
 volumes:
   data:

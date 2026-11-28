@@ -28,6 +28,12 @@ func main() {
 	has := func(word string) bool { return slices.Contains(args, word) }
 
 	switch {
+	case has("container") && has("inspect") && has("lonely"):
+		fmt.Println(`{"bv-app-edge":{"IPAddress":"172.19.0.2"}}`)
+	case has("container") && has("inspect"):
+		fmt.Println(`{"bv-app-edge":{"IPAddress":"172.19.0.2","GlobalIPv6Address":"fd01::2"},` +
+			`"front":{"IPAddress":"172.18.0.2","GlobalIPv6Address":"fd00::2"},` +
+			`"none":{"IPAddress":"","GlobalIPv6Address":""}}`)
 	case has("pull") && strings.Contains(project, "noimage"):
 		fail("Error response from daemon: manifest unknown")
 	case has("up") && strings.Contains(project, "broken"):
