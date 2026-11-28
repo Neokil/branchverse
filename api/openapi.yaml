@@ -1,0 +1,226 @@
+openapi: 3.0.3
+info:
+  title: Branchverse API
+  version: "1.0.0"
+  description: >
+    API behind the overview page. It is served on the configured domain only.
+    The API has no authentication of its own: Cloudflare Access must protect
+    the domain. Requests that change state are rejected when a browser reports
+    them as coming from another origin, including preview subdomains.
+    Lists are not paginated, because the number of previews is small.
+  license:
+    name: MIT
+    url: https://github.com/Neokil/branchverse/blob/main/LICENSE
+servers:
+  - url: /
+security: []
+paths:
+  /api/previews:
+    get:
+      operationId: listPreviews
+      summary: List all previews and the state of the repository sync
+      responses:
+        "200":
+          description: Overview. Previews are ordered latest, edge, then pull requests, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Overview"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/previews/{name}/reset:
+    post:
+      operationId: resetPreview
+      summary: Delete the data of a preview and deploy it again
+      parameters:
+        - $ref: "#/components/parameters/Name"
+      responses:
+        "202":
+          description: The reset was requested and happens in the background.
+        "403":
+          description: The request came from another origin.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/previews/{name}/logs:
+    get:
+      operationId: getPreviewLogs
+      summary: Read recent container logs of a preview
+      parameters:
+        - $ref: "#/components/parameters/Name"
+        - name: tail
+          in: query
+          description: Number of lines per container.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 200
+      responses:
+        "200":
+          description: Logs of all containers of the preview, at most 512 KiB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Logs"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Health check, available on every host that is not a preview
+      responses:
+        "200":
+          description: The server and its database work.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "503":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    Name:
+      name: name
+      in: path
+      required: true
+      description: Name of the preview, which is also its subdomain.
+      schema:
+        type: string
+        pattern: "^[a-z0-9-]{1,63}$"
+  responses:
+    Error:
+      description: The request failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Overview:
+      type: object
+      additionalProperties: false
+      required: [repository, repositoryUrl, sync, previews]
+      properties:
+        repository:
+          type: string
+          example: acme/app
+        repositoryUrl:
+          type: string
+        sync:
+          $ref: "#/components/schemas/Sync"
+        previews:
+          type: array
+          items:
+            $ref: "#/components/schemas/Preview"
+    Sync:
+      type: object
+      additionalProperties: false
+      required: [lastSuccessAt, error]
+      properties:
+        lastSuccessAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Null until the repository has been read once.
+        error:
+          type: string
+          description: Empty unless the latest attempt to read the repository failed.
+    Preview:
+      type: object
+      additionalProperties: false
+      required:
+        [name, kind, ref, imageTag, url, status, message, available, resetPending, commit, deployedCommit, deployedAt, pullRequest]
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [latest, edge, pull_request]
+        ref:
+          type: string
+          description: Branch or git tag; empty for latest without a release.
+        imageTag:
+          type: string
+        url:
+          type: string
+        status:
+          type: string
+          enum: [pending, deploying, running, waiting, failed, removing]
+        message:
+          type: string
+        available:
+          type: boolean
+          description: Whether the URL reaches containers, which can be true while an update fails.
+        resetPending:
+          type: boolean
+        commit:
+          type: string
+          description: Commit the repository currently points to.
+        deployedCommit:
+          type: string
+          description: Commit whose Compose file was last started successfully.
+        deployedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Last time the running images or Compose file changed.
+        pullRequest:
+          $ref: "#/components/schemas/PullRequest"
+    PullRequest:
+      type: object
+      nullable: true
+      additionalProperties: false
+      required: [number, title, url]
+      properties:
+        number:
+          type: integer
+        title:
+          type: string
+        url:
+          type: string
+    Logs:
+      type: object
+      additionalProperties: false
+      required: [name, logs]
+      properties:
+        name:
+          type: string
+        logs:
+          type: string
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [not_found, removing, invalid_request, too_many_requests, logs_unavailable, unavailable, internal]
+            message:
+              type: string
