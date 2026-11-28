@@ -72,7 +72,10 @@ func run(ctx context.Context, args []string, system config.System, stdout io.Wri
 		_, err := fmt.Fprintln(stdout, version)
 		return err
 	default:
-		return errors.New("unknown command\n" + usage)
+		if _, err := io.WriteString(stdout, usage); err != nil {
+			return fmt.Errorf("print usage: %w", err)
+		}
+		return errors.New("unknown command")
 	}
 }
 

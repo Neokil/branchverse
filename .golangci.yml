@@ -1,0 +1,30 @@
+version: "2"
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - revive
+    - sqlclosecheck
+    - unconvert
+    - unparam
+  exclusions:
+    generated: strict
+    rules:
+      # Tests build fixtures, start servers and read files by variable paths.
+      - path: _test\.go
+        linters: [gosec, noctx, bodyclose, revive, errcheck, unparam]
+      - path: tests/fakedocker/
+        linters: [gosec]
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/Neokil/branchverse
+  exclusions:
+    generated: strict

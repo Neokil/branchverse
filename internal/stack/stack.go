@@ -232,13 +232,13 @@ func (v *validator) interpolate(value any, path string, variables map[string]str
 // volumes accepts plain project-scoped volumes only. Driver options, external
 // volumes and fixed names could all reach data outside the preview.
 func (v *validator) volumes(value any) map[string]bool {
-	return v.definitions("volumes", value, func(name, key string, option any) bool {
+	return v.definitions("volumes", value, func(key string, option any) bool {
 		return key == "driver" && option == "local" || key == "labels"
 	})
 }
 
 func (v *validator) networks(value any) map[string]bool {
-	declared := v.definitions("networks", value, func(name, key string, option any) bool {
+	declared := v.definitions("networks", value, func(key string, option any) bool {
 		return key == "driver" && option == "bridge" || key == "internal" || key == "labels"
 	})
 	if declared[edgeNetwork] {
@@ -248,7 +248,7 @@ func (v *validator) networks(value any) map[string]bool {
 	return declared
 }
 
-func (v *validator) definitions(kind string, value any, allowed func(name, key string, option any) bool) map[string]bool {
+func (v *validator) definitions(kind string, value any, allowed func(key string, option any) bool) map[string]bool {
 	declared := map[string]bool{}
 	if value == nil {
 		return declared
@@ -272,7 +272,7 @@ func (v *validator) definitions(kind string, value any, allowed func(name, key s
 			continue
 		}
 		for _, key := range sortedKeys(options) {
-			if !allowed(name, key, options[key]) {
+			if !allowed(key, options[key]) {
 				v.addf("%s.%s.%s is not allowed", kind, name, key)
 			}
 		}

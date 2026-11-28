@@ -90,9 +90,10 @@ func TestCommands(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"bogus"}, "Usage"},
-		{[]string{"backup"}, "Usage"},
+		{[]string{"bogus"}, "unknown command"},
+		{[]string{"backup"}, "unknown command"},
 		{[]string{"serve"}, "invalid configuration"},
+		{[]string{"version", "extra"}, "unknown command"},
 		{[]string{"backup", "x"}, "find database"},
 	} {
 		err := run(ctx, tc.args, system(map[string]string{"BRANCHVERSE_DATA_DIR": t.TempDir()}), io.Discard)
