@@ -1,0 +1,15 @@
+# Everything is excluded unless the build needs it.
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!web
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+
+internal/webui/dist
+web/node_modules
+web/test-results
+web/playwright-report
+web/coverage

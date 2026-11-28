@@ -1,0 +1,46 @@
+# Branchverse behind a Cloudflare Tunnel. Setup: docs/user/setup.md
+name: branchverse
+
+services:
+  branchverse:
+    image: ${BRANCHVERSE_IMAGE:-ghcr.io/neokil/branchverse:latest}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Group that owns the Docker socket: stat -c %g /var/run/docker.sock
+    group_add: ["${DOCKER_GID:?set DOCKER_GID in .env}"]
+    environment:
+      BRANCHVERSE_REPOSITORY: ${BRANCHVERSE_REPOSITORY:?set BRANCHVERSE_REPOSITORY in .env}
+      BRANCHVERSE_DOMAIN: ${BRANCHVERSE_DOMAIN:?set BRANCHVERSE_DOMAIN in .env}
+      BRANCHVERSE_EDGE_BRANCH: ${BRANCHVERSE_EDGE_BRANCH:-}
+      BRANCHVERSE_POLL_INTERVAL: ${BRANCHVERSE_POLL_INTERVAL:-60s}
+      BRANCHVERSE_GITHUB_TOKEN_FILE: /run/secrets/github_token
+    secrets: [github_token]
+    volumes:
+      - data:/data
+      # Control of the Docker socket equals root access to this host.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Registry credentials (config.json) for private images.
+      - ./docker-config:/config/docker:ro
+    tmpfs: [/tmp]
+    pids_limit: 256
+    stop_grace_period: 30s
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [branchverse]
+
+volumes:
+  data:
+
+secrets:
+  github_token:
+    file: ./secrets/github_token

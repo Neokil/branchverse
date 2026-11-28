@@ -3,6 +3,7 @@ package stack_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -190,5 +191,22 @@ func TestRenderRejectsUnsafeInput(t *testing.T) {
 				t.Errorf("error = %q, want it to contain %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// The documented examples must stay valid.
+func TestRenderExampleFile(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/compose.preview.example.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := stack.Render(raw, stack.Options{
+		Variables: map[string]string{
+			"BRANCHVERSE_TAG": "edge", "BRANCHVERSE_URL": "https://edge.example.com",
+		},
+		Alias: "bv-edge", EdgeNetwork: "bv-edge-edge",
+	})
+	if err != nil || result.WebPort != 8080 {
+		t.Errorf("Render = %+v, %v", result.WebPort, err)
 	}
 }

@@ -1,0 +1,21 @@
+services:
+  web:
+    image: localhost:5000/app:${BRANCHVERSE_TAG}
+    labels:
+      branchverse.port: 8080
+    environment:
+      PUBLIC_URL: ${BRANCHVERSE_URL}
+    volumes:
+      - data:/www/data
+    depends_on: [store]
+    init: true
+  store:
+    image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+    command: ["sleep", "3600"]
+    init: true
+    stop_grace_period: 1s
+    volumes:
+      - store:/store
+volumes:
+  data:
+  store:

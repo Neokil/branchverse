@@ -1,0 +1,34 @@
+# Copy to the root of your application repository as compose.preview.yml.
+# Reference: docs/user/compose-file.md
+services:
+  web:
+    image: ghcr.io/your-org/your-app:${BRANCHVERSE_TAG}
+    labels:
+      branchverse.port: 8080
+    environment:
+      PUBLIC_URL: ${BRANCHVERSE_URL}
+      # A literal dollar sign is written as $$.
+      DATABASE_URL: postgres://app:preview@db:5432/app
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 512m
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: preview
+      POSTGRES_DB: app
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app"]
+      interval: 5s
+      retries: 20
+    volumes:
+      - database:/var/lib/postgresql/data
+    restart: unless-stopped
+    mem_limit: 256m
+
+volumes:
+  database:
