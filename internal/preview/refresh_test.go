@@ -4,75 +4,11 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/Neokil/branchverse/internal/preview"
 )
-
-// run starts the service until the test ends.
-func (f fixture) run(t *testing.T) {
-	t.Helper()
-	done := f.start()
-	t.Cleanup(func() { f.stop(t, done) })
-}
-
-func (f fixture) isRunning(name, commit string) func() bool {
-	return func() bool {
-		p, err := f.store.Get(context.Background(), name)
-		return err == nil && p.Status == preview.StatusRunning && p.DeployedCommit == commit
-	}
-}
-
-func (f fixture) refresh(t *testing.T, branch string, want ...string) {
-	t.Helper()
-	names, err := f.service.RequestRefresh(context.Background(), branch)
-	if err != nil || !slices.Equal(names, want) {
-		t.Fatalf("RequestRefresh(%s) = %v, %v; want %v", branch, names, err, want)
-	}
-}
-
-func (f fixture) ups(project string) int {
-	count := 0
-	for _, call := range f.engine.callsFor(project) {
-		if call == "up" {
-			count++
-		}
-	}
-	return count
-}
-
-// gate holds back the first start of the given projects until it is opened.
-type gate struct {
-	release chan struct{}
-	once    sync.Once
-
-	mu   sync.Mutex
-	held map[string]bool
-}
-
-func hold(t *testing.T, engine *fakeEngine, projects ...string) *gate {
-	t.Helper()
-	g := &gate{release: make(chan struct{}), held: map[string]bool{}}
-	for _, project := range projects {
-		g.held[project] = true
-	}
-	engine.onUp = func(project string) {
-		g.mu.Lock()
-		held := g.held[project]
-		delete(g.held, project)
-		g.mu.Unlock()
-		if held {
-			<-g.release
-		}
-	}
-	// A failing test must not leave the service blocked.
-	t.Cleanup(g.open)
-	return g
-}
-
-func (g *gate) open() { g.once.Do(func() { close(g.release) }) }
 
 func TestRefreshDeploysOnlyTheBranch(t *testing.T) {
 	f := newFixture(t)
