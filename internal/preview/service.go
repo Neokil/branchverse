@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync"
@@ -15,6 +16,9 @@ import (
 
 	"github.com/Neokil/branchverse/internal/stack"
 )
+
+// commitPattern matches full and shortened commit IDs.
+var commitPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
 
 const (
 	maxMessageLength = 1000
@@ -281,11 +285,12 @@ func (s *Service) deploy(ctx context.Context, p Preview) {
 	}
 
 	project := Project(p.Name)
+	appImage := s.config.Image + ":" + p.Tag
 	host := p.Name + "." + s.config.Domain
 	model, err := stack.Render(raw, stack.Options{
 		Variables: map[string]string{
 			stack.TagVariable:      p.Tag,
-			stack.AppImageVariable: s.config.Image + ":" + p.Tag,
+			stack.AppImageVariable: appImage,
 			"BRANCHVERSE_NAME":     p.Name,
 			"BRANCHVERSE_HOST":     host,
 			"BRANCHVERSE_URL":      s.URL(p.Name),
@@ -307,7 +312,7 @@ func (s *Service) deploy(ctx context.Context, p Preview) {
 			s.finish(ctx, p, StatusFailed, "Reset failed: "+err.Error())
 			return
 		}
-		p.WebPort, p.ImageID, p.DeployedCommit, p.DeployedAt = 0, "", "", nil
+		p.WebPort, p.ImageID, p.ImageRevision, p.DeployedCommit, p.DeployedAt = 0, "", "", "", nil
 		s.finish(ctx, p, StatusDeploying, "")
 		if err := s.repo.SetResetRequested(ctx, p.Name, false); err != nil {
 			s.logger.Error("clear reset request", "preview", p.Name, "error", err)
@@ -345,6 +350,7 @@ func (s *Service) deploy(ctx context.Context, p Preview) {
 		s.logger.Warn("read image ids", "preview", p.Name, "error", err)
 		imageID = p.ImageID
 	}
+	p.ImageRevision = s.imageRevision(opCtx, p, appImage)
 
 	if p.DeployedAt == nil || p.DeployedCommit != p.Commit || p.ImageID != imageID {
 		now := s.now().UTC()
@@ -356,6 +362,20 @@ func (s *Service) deploy(ctx context.Context, p Preview) {
 		message = "Running, but checking for a newer image failed: " + pullErr.Error()
 	}
 	s.finish(ctx, p, StatusRunning, message)
+}
+
+// imageRevision reads which commit the application image was built from. The
+// label is optional, so a failure only keeps what was known.
+func (s *Service) imageRevision(ctx context.Context, p Preview, image string) string {
+	revision, err := s.engine.ImageRevision(ctx, image)
+	if err != nil {
+		s.logger.Warn("read image revision", "preview", p.Name, "error", err)
+		return p.ImageRevision
+	}
+	if !commitPattern.MatchString(revision) {
+		return ""
+	}
+	return revision
 }
 
 // finish records the outcome of a step. Results caused by a shutdown are

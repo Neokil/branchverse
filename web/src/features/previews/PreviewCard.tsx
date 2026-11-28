@@ -56,6 +56,15 @@ export function PreviewCard({ preview, onShowLogs, onReset }: PreviewCardProps) 
               {preview.commit && <code> {preview.commit.slice(0, 7)}</code>}
             </dd>
           </div>
+          {preview.imageRevision && (
+            <div>
+              <dt>Image</dt>
+              <dd className={preview.imageOutdated ? 'outdated' : undefined}>
+                built from <code>{preview.imageRevision.slice(0, 7)}</code>
+                {preview.imageOutdated ? ', not the latest commit' : ', up to date'}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>Last update</dt>
             <dd>{preview.deployedAt ? <RelativeTime value={preview.deployedAt} /> : 'Never'}</dd>

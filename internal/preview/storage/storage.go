@@ -109,7 +109,7 @@ func (s *Store) Save(ctx context.Context, p preview.Preview) error {
 		Name: p.Name, Kind: string(p.Kind), Ref: p.Ref, Tag: p.Tag, CommitSha: p.Commit,
 		PullRequest: int64(p.PullRequest), Title: p.Title, Waiting: p.Waiting, Conflict: p.Conflict,
 		Status: string(p.Status), Message: p.Message, WebPort: int64(p.WebPort), ImageID: p.ImageID,
-		DeployedCommit: p.DeployedCommit, DeployedAtMs: deployedAt, ResetRequested: reset,
+		ImageRevision: p.ImageRevision, DeployedCommit: p.DeployedCommit, DeployedAtMs: deployedAt, ResetRequested: reset,
 	})
 	if err != nil {
 		return fmt.Errorf("write preview: %w", err)
@@ -190,7 +190,7 @@ func fromRow(row db.Preview) preview.Preview {
 			PullRequest: int(row.PullRequest), Title: row.Title, Waiting: row.Waiting, Conflict: row.Conflict,
 		},
 		Status: preview.Status(row.Status), Message: row.Message, WebPort: int(row.WebPort),
-		ImageID: row.ImageID, DeployedCommit: row.DeployedCommit, ResetRequested: row.ResetRequested != 0,
+		ImageID: row.ImageID, ImageRevision: row.ImageRevision, DeployedCommit: row.DeployedCommit, ResetRequested: row.ResetRequested != 0,
 	}
 	if row.DeployedAtMs.Valid {
 		deployedAt := time.UnixMilli(row.DeployedAtMs.Int64).UTC()

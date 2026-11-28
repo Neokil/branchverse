@@ -50,7 +50,7 @@ func TestUpgradeFromTheFirstSchema(t *testing.T) {
 	}()
 	got, err := store.Get(ctx, "feat")
 	if err != nil || got.WebPort != 80 || got.ImageID != "img" || got.PullRequest != 7 || !got.ResetRequested ||
-		got.DeployedAt == nil {
+		got.DeployedAt == nil || got.ImageRevision != "" {
 		t.Errorf("preview after the upgrade = %+v, %v", got, err)
 	}
 }

@@ -5,6 +5,8 @@
 //	*broken*   starting fails
 //	*slowrm*   removing fails
 //
+// The images tagged "feature-login" and "edge" carry a revision label.
+//
 // Every call is appended to the file "calls.log" next to the executable,
 // together with the environment variables it received.
 package main
@@ -43,6 +45,8 @@ func main() {
 	case has("logs"):
 		fmt.Printf("web-1  | %s listening on :8080\n", project)
 		fmt.Fprintln(os.Stderr, "web-1  | warning written to stderr")
+	case has("image") && has("inspect"):
+		fmt.Println(labels(args[len(args)-1]))
 	case has("images"):
 		fmt.Println("sha256:0123456789ab")
 	case has("connect"):
@@ -52,6 +56,19 @@ func main() {
 	case has("volume") && has("ls"):
 		fmt.Println(project + "leftover")
 	}
+}
+
+// labels returns the labels of an image as JSON.
+func labels(image string) string {
+	revisions := map[string]string{
+		"feature-login": "1111111aaaa", // the commit of the browser tests
+		"edge":          "0000000ffff", // an older commit
+	}
+	_, tag, _ := strings.Cut(image, ":")
+	if revision, ok := revisions[tag]; ok {
+		return `{"org.opencontainers.image.revision":"` + revision + `"}`
+	}
+	return "null"
 }
 
 func record(args []string) {

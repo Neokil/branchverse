@@ -59,7 +59,7 @@ func (q *Queries) DeletePreview(ctx context.Context, name string) error {
 }
 
 const getPreview = `-- name: GetPreview :one
-SELECT name, kind, ref, tag, commit_sha, pull_request, title, waiting, "conflict", status, message, web_port, image_id, deployed_commit, deployed_at_ms, reset_requested FROM previews WHERE name = ?
+SELECT name, kind, ref, tag, commit_sha, pull_request, title, waiting, "conflict", status, message, web_port, image_id, deployed_commit, deployed_at_ms, reset_requested, image_revision FROM previews WHERE name = ?
 `
 
 func (q *Queries) GetPreview(ctx context.Context, name string) (Preview, error) {
@@ -82,12 +82,13 @@ func (q *Queries) GetPreview(ctx context.Context, name string) (Preview, error) 
 		&i.DeployedCommit,
 		&i.DeployedAtMs,
 		&i.ResetRequested,
+		&i.ImageRevision,
 	)
 	return i, err
 }
 
 const listPreviews = `-- name: ListPreviews :many
-SELECT name, kind, ref, tag, commit_sha, pull_request, title, waiting, "conflict", status, message, web_port, image_id, deployed_commit, deployed_at_ms, reset_requested FROM previews ORDER BY name
+SELECT name, kind, ref, tag, commit_sha, pull_request, title, waiting, "conflict", status, message, web_port, image_id, deployed_commit, deployed_at_ms, reset_requested, image_revision FROM previews ORDER BY name
 `
 
 func (q *Queries) ListPreviews(ctx context.Context) ([]Preview, error) {
@@ -116,6 +117,7 @@ func (q *Queries) ListPreviews(ctx context.Context) ([]Preview, error) {
 			&i.DeployedCommit,
 			&i.DeployedAtMs,
 			&i.ResetRequested,
+			&i.ImageRevision,
 		); err != nil {
 			return nil, err
 		}
@@ -150,9 +152,9 @@ func (q *Queries) SetResetRequested(ctx context.Context, arg SetResetRequestedPa
 const upsertPreview = `-- name: UpsertPreview :exec
 INSERT INTO previews (
     name, kind, ref, tag, commit_sha, pull_request, title, waiting, conflict,
-    status, message, web_port, image_id, deployed_commit, deployed_at_ms, reset_requested
+    status, message, web_port, image_id, image_revision, deployed_commit, deployed_at_ms, reset_requested
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 ON CONFLICT (name) DO UPDATE SET
     kind            = excluded.kind,
@@ -167,6 +169,7 @@ ON CONFLICT (name) DO UPDATE SET
     message         = excluded.message,
     web_port        = excluded.web_port,
     image_id        = excluded.image_id,
+    image_revision  = excluded.image_revision,
     deployed_commit = excluded.deployed_commit,
     deployed_at_ms  = excluded.deployed_at_ms
 `
@@ -185,6 +188,7 @@ type UpsertPreviewParams struct {
 	Message        string
 	WebPort        int64
 	ImageID        string
+	ImageRevision  string
 	DeployedCommit string
 	DeployedAtMs   sql.NullInt64
 	ResetRequested int64
@@ -206,6 +210,7 @@ func (q *Queries) UpsertPreview(ctx context.Context, arg UpsertPreviewParams) er
 		arg.Message,
 		arg.WebPort,
 		arg.ImageID,
+		arg.ImageRevision,
 		arg.DeployedCommit,
 		arg.DeployedAtMs,
 		arg.ResetRequested,

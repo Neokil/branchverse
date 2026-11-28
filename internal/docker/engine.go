@@ -25,6 +25,7 @@ const (
 	composeFile    = "compose.json"
 	maxOutput      = 512 * 1024
 	maxErrorLines  = 6
+	revisionLabel  = "org.opencontainers.image.revision"
 	startupTimeout = 5 * time.Minute
 )
 
@@ -213,6 +214,20 @@ func (e *Engine) ImageIDs(ctx context.Context, project string) (string, error) {
 	ids := strings.Fields(output)
 	slices.Sort(ids)
 	return strings.Join(slices.Compact(ids), ","), nil
+}
+
+// ImageRevision implements preview.Engine.
+func (e *Engine) ImageRevision(ctx context.Context, image string) (string, error) {
+	// The image name must not be mistaken for an option.
+	output, err := e.run(ctx, "image", "inspect", "--format", "{{json .Config.Labels}}", "--", image)
+	if err != nil {
+		return "", err
+	}
+	var labels map[string]string
+	if err := json.Unmarshal([]byte(output), &labels); err != nil {
+		return "", fmt.Errorf("decode the labels of %s: %w", image, err)
+	}
+	return labels[revisionLabel], nil
 }
 
 // Logs implements preview.Engine.

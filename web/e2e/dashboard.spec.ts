@@ -42,6 +42,9 @@ test('lists the persistent previews and every pull request', async ({ page }) =>
     'feature-login',
   ]);
   await expect(card(page, 'latest')).toContainText('v1.0.0');
+  await expect(card(page, 'latest')).not.toContainText('built from');
+  await expect(card(page, 'feature-login')).toContainText('built from 1111111, up to date');
+  await expect(card(page, 'edge')).toContainText('built from 0000000, not the latest commit');
   await expect(card(page, 'edge')).toContainText('Running');
   await expect(card(page, 'staging')).toContainText('Persistent branch');
   await expect(card(page, 'staging')).toContainText('Running');

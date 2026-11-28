@@ -147,6 +147,10 @@ export interface components {
       resetPending: boolean;
       /** @description Commit the repository currently points to. */
       commit: string;
+      /** @description Commit the running application image was built from, taken from its label org.opencontainers.image.revision; empty if unknown. */
+      imageRevision: string;
+      /** @description Whether imageRevision is known and differs from commit. */
+      imageOutdated: boolean;
       /** @description Commit whose Compose file was last started successfully. */
       deployedCommit: string;
       /**

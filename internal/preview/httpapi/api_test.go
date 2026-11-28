@@ -160,13 +160,15 @@ func TestList(t *testing.T) {
 			{
 				Target: preview.Target{Name: "feat", Kind: preview.KindPullRequest, Ref: "feat", Tag: "feat", PullRequest: 4, Title: "T", Commit: "c"},
 				Status: preview.StatusRunning, WebPort: 80, DeployedAt: &now, DeployedCommit: "c",
+				ImageRevision: "0000000",
 			},
 		},
 	}
 	response := call(t, router, handler(previews), http.MethodGet, "/api/previews")
 	expect(t, response, 200,
 		`"repository":"acme/app"`, `"error":"rate limit"`, `"url":"https://feat.example.com"`,
-		`"url":"https://github.com/acme/app/pull/4"`, `"pullRequest":null`, `"deployedAt":null`, `"available":true`)
+		`"url":"https://github.com/acme/app/pull/4"`, `"pullRequest":null`, `"deployedAt":null`, `"available":true`,
+		`"imageRevision":"0000000"`, `"imageOutdated":true`)
 
 	expect(t, call(t, router, handler(&fakePreviews{}), http.MethodGet, "/api/previews"), 200,
 		`"previews":[]`, `"lastSuccessAt":null`)

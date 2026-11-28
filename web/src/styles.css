@@ -149,6 +149,10 @@ dd {
   margin: 0;
 }
 
+dd.outdated {
+  color: var(--warn);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

@@ -60,6 +60,24 @@ describe('PreviewDashboard', () => {
     expect(await card('staging')).toHaveTextContent('Persistent branch');
   });
 
+  it('shows which commit an image was built from, if it says so', async () => {
+    stubApi(() =>
+      json(
+        overview({
+          previews: [
+            preview({ name: 'current', imageRevision: '0123456789abcdef' }),
+            preview({ name: 'old', imageRevision: 'fedcba9876543210', imageOutdated: true }),
+            preview({ name: 'unlabelled' }),
+          ],
+        }),
+      ),
+    );
+    render(<PreviewDashboard />);
+    expect(await card('current')).toHaveTextContent('built from 0123456, up to date');
+    expect(await card('old')).toHaveTextContent('built from fedcba9, not the latest commit');
+    expect(await card('unlabelled')).not.toHaveTextContent('built from');
+  });
+
   it('explains an empty list', async () => {
     stubApi(() => json(overview({ previews: [], sync: { lastSuccessAt: null, error: '' } })));
     render(<PreviewDashboard />);

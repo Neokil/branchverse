@@ -90,6 +90,19 @@ func TestEngine(t *testing.T) {
 		}
 	})
 
+	t.Run("image revision", func(t *testing.T) {
+		for image, want := range map[string]string{"acme/app:edge": "0000000ffff", "acme/app:other": ""} {
+			revision, err := engine.ImageRevision(ctx, image)
+			if err != nil || revision != want {
+				t.Errorf("ImageRevision(%s) = %q, %v; want %q", image, revision, err, want)
+			}
+			if recorded := calls(t, binary); !strings.HasPrefix(recorded[0],
+				"image inspect --format {{json .Config.Labels}} -- "+image+"\t") {
+				t.Errorf("call = %q", recorded[0])
+			}
+		}
+	})
+
 	t.Run("logs include both streams", func(t *testing.T) {
 		logs, err := engine.Logs(ctx, "bv-app", 10)
 		if err != nil || !strings.Contains(logs, "listening") || !strings.Contains(logs, "stderr") {

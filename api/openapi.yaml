@@ -245,7 +245,7 @@ components:
       type: object
       additionalProperties: false
       required:
-        [name, kind, ref, imageTag, url, status, message, available, resetPending, commit, deployedCommit, deployedAt, pullRequest]
+        [name, kind, ref, imageTag, url, status, message, available, resetPending, commit, deployedCommit, imageRevision, imageOutdated, deployedAt, pullRequest]
       properties:
         name:
           type: string
@@ -272,6 +272,14 @@ components:
         commit:
           type: string
           description: Commit the repository currently points to.
+        imageRevision:
+          type: string
+          description: >
+            Commit the running application image was built from, taken from its
+            label org.opencontainers.image.revision; empty if unknown.
+        imageOutdated:
+          type: boolean
+          description: Whether imageRevision is known and differs from commit.
         deployedCommit:
           type: string
           description: Commit whose Compose file was last started successfully.

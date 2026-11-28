@@ -33,6 +33,8 @@ export function preview(overrides: Partial<Preview> = {}): Preview {
     resetPending: false,
     commit: '0123456789abcdef',
     deployedCommit: '0123456789abcdef',
+    imageRevision: '',
+    imageOutdated: false,
     deployedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
     pullRequest: { number: 7, title: 'Add login', url: 'https://github.com/acme/app/pull/7' },
     ...overrides,

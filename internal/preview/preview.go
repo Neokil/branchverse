@@ -5,6 +5,7 @@ package preview
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -82,11 +83,25 @@ type Preview struct {
 	Status  Status
 	Message string
 	// WebPort is zero until the preview has been started successfully.
-	WebPort        int
-	ImageID        string
+	WebPort int
+	ImageID string
+	// ImageRevision is the commit the application image says it was built from;
+	// empty if it does not say.
+	ImageRevision  string
 	DeployedCommit string
 	DeployedAt     *time.Time
 	ResetRequested bool
+}
+
+// ImageOutdated reports whether the application image states that it was built
+// from another commit than the one the preview points to. Labels may shorten
+// the commit.
+func (p Preview) ImageOutdated() bool {
+	if p.ImageRevision == "" || p.Commit == "" {
+		return false
+	}
+	built, wanted := strings.ToLower(p.ImageRevision), strings.ToLower(p.Commit)
+	return !strings.HasPrefix(built, wanted) && !strings.HasPrefix(wanted, built)
 }
 
 // Revision is a git ref and the commit it points to.
@@ -165,6 +180,9 @@ type Engine interface {
 	Remove(ctx context.Context, project, network string) error
 	// ImageIDs returns a fingerprint of the images the project runs.
 	ImageIDs(ctx context.Context, project string) (string, error)
+	// ImageRevision returns the revision label of a local image, or "" if it
+	// has none.
+	ImageRevision(ctx context.Context, image string) (string, error)
 	Logs(ctx context.Context, project string, tail int) (string, error)
 }
 

@@ -31,6 +31,7 @@ func sample() preview.Preview {
 			Commit: "abc123", PullRequest: 7, Title: "Login ünïcode 'quoted'", Waiting: "", Conflict: "",
 		},
 		Status: preview.StatusRunning, Message: "ok", WebPort: 8080, ImageID: "sha256:1",
+		ImageRevision:  "abc1234",
 		DeployedCommit: "abc123", DeployedAt: &deployedAt,
 	}
 }

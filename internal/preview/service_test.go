@@ -75,7 +75,10 @@ type fakeEngine struct {
 	upErr   map[string]error
 	rmErr   map[string]error
 	imageID string
-	onUp    func(project string)
+	// revisions are the revision labels by image; revisionErr fails reading them.
+	revisions   map[string]string
+	revisionErr error
+	onUp        func(project string)
 }
 
 func (f *fakeEngine) record(call, project string) {
@@ -137,6 +140,12 @@ func (f *fakeEngine) Remove(_ context.Context, project, _ string) error {
 }
 
 func (f *fakeEngine) ImageIDs(context.Context, string) (string, error) { return f.imageID, nil }
+
+func (f *fakeEngine) ImageRevision(_ context.Context, image string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.revisions[image], f.revisionErr
+}
 
 func (f *fakeEngine) Logs(_ context.Context, project string, tail int) (string, error) {
 	return fmt.Sprintf("%s %d", project, tail), nil
@@ -283,6 +292,48 @@ func TestDeploymentTimeOnlyChangesWithTheDeployment(t *testing.T) {
 	p := f.get(t, "feat")
 	if !p.DeployedAt.After(first) || p.ImageID != "img2" {
 		t.Errorf("a new image was not recorded: %+v", p)
+	}
+}
+
+func TestImageRevision(t *testing.T) {
+	f := newFixture(t)
+	const built = "0123456789abcdef0123456789abcdef01234567"
+	f.source.snapshot.PullRequests[0].Commit = built
+	f.engine.revisions = map[string]string{
+		"acme/app:feat": built,
+		"acme/app:edge": "not a commit",
+	}
+	f.sync(t)
+	if p := f.get(t, "feat"); p.ImageRevision != built || p.ImageOutdated() {
+		t.Errorf("preview = %+v", p)
+	}
+	for _, name := range []string{"edge", "latest"} {
+		if p := f.get(t, name); p.ImageRevision != "" || p.ImageOutdated() {
+			t.Errorf("%s without a usable label = %+v", name, p)
+		}
+	}
+
+	// A new commit whose image CI has not built yet.
+	f.source.push("fedcba9876543210")
+	f.sync(t)
+	if p := f.get(t, "feat"); !p.ImageOutdated() {
+		t.Errorf("preview = %+v", p)
+	}
+
+	// An unreadable label keeps what was known.
+	f.engine.revisionErr = errors.New("daemon busy")
+	f.sync(t)
+	if p := f.get(t, "feat"); p.ImageRevision != built || p.Status != preview.StatusRunning {
+		t.Errorf("preview = %+v", p)
+	}
+}
+
+func TestImageOutdatedAcceptsShortCommits(t *testing.T) {
+	for revision, want := range map[string]bool{"": false, "ABCDEF1": false, "abcdef123456": false, "abcdef2": true} {
+		p := preview.Preview{Target: preview.Target{Commit: "abcdef123456"}, ImageRevision: revision}
+		if p.ImageOutdated() != want {
+			t.Errorf("ImageOutdated(%q) = %v, want %v", revision, !want, want)
+		}
 	}
 }
 

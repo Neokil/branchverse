@@ -74,6 +74,8 @@ type previewResponse struct {
 	ResetPending   bool                 `json:"resetPending"`
 	Commit         string               `json:"commit"`
 	DeployedCommit string               `json:"deployedCommit"`
+	ImageRevision  string               `json:"imageRevision"`
+	ImageOutdated  bool                 `json:"imageOutdated"`
 	DeployedAt     *time.Time           `json:"deployedAt"`
 	PullRequest    *pullRequestResponse `json:"pullRequest"`
 }
@@ -163,7 +165,7 @@ func (a *api) list(w http.ResponseWriter, r *http.Request) {
 			Status: p.Status, Message: p.Message,
 			Available:    p.WebPort != 0 && p.Status != preview.StatusRemoving,
 			ResetPending: p.ResetRequested, Commit: p.Commit, DeployedCommit: p.DeployedCommit,
-			DeployedAt: p.DeployedAt,
+			DeployedAt: p.DeployedAt, ImageRevision: p.ImageRevision, ImageOutdated: p.ImageOutdated(),
 		}
 		if p.PullRequest != 0 {
 			item.PullRequest = &pullRequestResponse{
