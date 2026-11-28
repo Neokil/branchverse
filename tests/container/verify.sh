@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Verifies the production image with a real Docker daemon, using the deployment
-# example. Needs Linux, Docker with Compose, curl, jq and Node.js, and the free
-# ports 5000, 18080 and 18081. It removes all Compose projects named bv-*, so
-# do not run it on a host with real previews.
+# example. Needs Linux, Docker 28 or newer with Compose, curl, jq and Node.js,
+# and the free ports 5000, 18080 and 18081. It removes all Compose projects named
+# bv-* and all unused images, so only run it on a disposable host.
 #
 #   IMAGE=branchverse:dev tests/container/verify.sh
 set -euo pipefail
@@ -14,6 +14,7 @@ domain=preview.test
 base=http://127.0.0.1:18080
 fake=http://127.0.0.1:18081
 token=container-test-token
+busybox=busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
 github_pid=
 
 step() { printf '\n=== %s\n' "$*"; }
@@ -78,8 +79,11 @@ change_repository() {
   mv "$work/state.next" "$work/state.json"
   set_repository
 }
+# push_app <tag> <version> [revision label]
 push_app() {
-  docker build -q --build-arg VERSION="$2" -t "localhost:5000/app:$1" "$root/tests/container/app" >/dev/null
+  local labels=()
+  if [ -n "${3:-}" ]; then labels=(--label "org.opencontainers.image.revision=$3"); fi
+  docker build -q --build-arg VERSION="$2" "${labels[@]}" -t "localhost:5000/app:$1" "$root/tests/container/app" >/dev/null
   docker push -q "localhost:5000/app:$1" >/dev/null
   # Only the registry may provide the image, as on a real server. Branchverse
   # may already run it, so the tag has to be removed by force.
@@ -89,23 +93,60 @@ resources() {
   docker "$1" ls -q --filter "label=com.docker.compose.project=bv-$2" | wc -l | tr -d ' '
 }
 
+healthy() { curl -fsS "$base/healthz"; }
+# Reads the whole input, so that the writer is not interrupted.
+contains() { grep -- "$1" >/dev/null; }
+logged() { compose logs --no-color branchverse 2>&1 | contains "$1"; }
+# write_config <poll interval> <image cleanup age>
+write_config() {
+  # The file may belong to Branchverse, but the directory allows replacing it.
+  rm -f "$work/config/config.yaml"
+  cat >"$work/config/config.yaml" <<EOF
+repository: acme/app
+image: localhost:5000/app
+domain: $domain
+public_scheme: http
+persistent_branches: [latest, edge, staging, retired]
+github_api_url: http://host.docker.internal:18081
+github_token_file: github_token
+poll_interval: $1
+image_cleanup_after: $2
+EOF
+  chmod 644 "$work/config/config.yaml"
+}
+# reconfigure <poll interval> <image cleanup age>
+reconfigure() {
+  compose stop branchverse
+  write_config "$@"
+  compose start branchverse
+  wait_for "the restarted server" healthy
+}
+
 step "image contents"
 [ "$(docker image inspect -f '{{.Config.User}}' "$IMAGE")" = "65532:65532" ] || fail "image does not run as 65532"
-docker run --rm "$IMAGE" version
 docker run --rm --read-only --entrypoint /usr/local/bin/docker "$IMAGE" compose version
 if docker run --rm --entrypoint /bin/sh "$IMAGE" -c true >/dev/null 2>&1; then fail "image contains a shell"; fi
+mkdir "$work/fresh"
+chmod 777 "$work/fresh"
+if output=$(docker run --rm --read-only -v "$work/fresh:/config" "$IMAGE" 2>&1); then
+  fail "started without a configuration"
+fi
+contains "created a configuration file" <<<"$output" || fail "unexpected output: $output"
+[ -f "$work/fresh/config.yaml" ] || fail "no configuration file was created"
 
 step "registry, fake GitHub and deployment"
 docker run -d --name bv-test-registry -p 127.0.0.1:5000:5000 \
   registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e >/dev/null
 wait_for "the registry" curl -fsS http://127.0.0.1:5000/v2/
 push_app latest latest-1
-push_app edge edge-1
+push_app edge edge-1 0000000
+push_app staging staging-1
 
 jq -n --rawfile compose "$root/tests/container/compose.preview.yml" '{
   pulls: [{number: 1, title: "Say hello", branch: "feature/hello", sha: "aaa1111"}],
   release: {tag: "v1.0.0", sha: "bbb1111"},
   edge: "ccc1111",
+  branches: {staging: "5555555"},
   compose: $compose
 }' >"$work/state.json"
 HOST=0.0.0.0 PORT=18081 STATE="$work/state.json" node "$root/tests/fakegithub/server.mjs" &
@@ -113,37 +154,54 @@ github_pid=$!
 wait_for "the fake GitHub" curl -fsS "$fake/_state"
 
 cp "$root/deploy/compose.yml" "$work/compose.yml"
-mkdir -p "$work/secrets" "$work/docker-config"
-printf '%s\n' "$token" >"$work/secrets/github_token"
-echo '{}' >"$work/docker-config/config.json"
-chmod 755 "$work" "$work/secrets" "$work/docker-config"
-chmod 444 "$work/secrets/github_token" "$work/docker-config/config.json"
+mkdir -p "$work/config/docker"
+printf '%s\n' "$token" >"$work/config/github_token"
+echo '{}' >"$work/config/docker/config.json"
+chmod 755 "$work" "$work/config/docker"
+# Branchverse, which runs as another user, creates the configuration here.
+chmod 777 "$work/config"
+chmod 444 "$work/config/github_token" "$work/config/docker/config.json"
 cat >"$work/.env" <<EOF
 BRANCHVERSE_IMAGE=$IMAGE
-BRANCHVERSE_REPOSITORY=acme/app
-BRANCHVERSE_DOMAIN=$domain
-BRANCHVERSE_POLL_INTERVAL=2s
+BRANCHVERSE_BIND=127.0.0.1:18080
 DOCKER_GID=$(stat -c %g /var/run/docker.sock)
-TUNNEL_TOKEN=unused-in-this-test
 EOF
-compose up -d --wait --wait-timeout 60 branchverse
+
+step "the first start creates the configuration"
+compose up -d branchverse
+wait_for "the configuration file" test -f "$work/config/config.yaml"
+wait_for "the explanation" logged "invalid configuration in /config/config.yaml"
+compose stop branchverse
+docker run --rm -v "$work/config:/config:ro" "$busybox" cat /config/config.yaml |
+  contains '^persistent_branches:' || fail "the new configuration is incomplete"
+
+write_config 2s 0
+compose up -d branchverse
+wait_for "the configured server" healthy
 container=$(compose ps -q branchverse)
 [ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$container")" = true ] || fail "root filesystem is writable"
-[ "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = healthy ] || fail "not healthy"
 
 step "overview page"
 curl -fsS -H "Host: $domain" "$base/" | grep -q '<div id="root">' || fail "frontend is not embedded"
 
-step "latest and edge start, the pull request waits for its image"
+step "persistent previews start, the pull request waits for its image"
 wait_for "latest" serves latest latest-1
 wait_for "edge" serves edge edge-1
+wait_for "staging" serves staging staging-1
+wait_for "the missing branch" has_status retired waiting
 wait_for "waiting state" has_status feature-hello waiting
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: feature-hello.$domain" "$base/")" = 503 ] || fail "expected 503"
 
 step "the image is pushed"
-push_app feature-hello feature-1
+push_app feature-hello feature-1 aaa1111
 wait_for "the preview" serves feature-hello feature-1
 wait_for "running state" has_status feature-hello running
+
+step "image revisions"
+[ "$(preview_field feature-hello imageRevision)" = aaa1111 ] || fail "no revision"
+[ "$(preview_field feature-hello imageOutdated)" = false ] || fail "current image reported as outdated"
+[ "$(preview_field edge imageOutdated)" = true ] || fail "old image not reported"
+[ -z "$(preview_field latest imageRevision)" ] || fail "revision without a label"
 
 step "previews are isolated and receive no secrets"
 web=bv-feature-hello-web-1
@@ -162,18 +220,56 @@ for network in bv-feature-hello-edge branchverse_default; do
     fi
   done
 done
+gateway=$(docker exec "$web" ip route | awk '/^default/ {print $3; exit}')
+[ -n "$gateway" ] || fail "the preview has no gateway"
+if docker exec "$web" wget -q -T 3 -O- --header "Host: $domain" "http://$gateway:18080/" >/dev/null 2>&1; then
+  fail "a preview reached Branchverse through the host"
+fi
+# A reverse proxy running next to Branchverse can still reach it.
+docker run --rm --network branchverse_default "$busybox" \
+  wget -q -T 3 -O- --header "Host: $domain" http://branchverse:8080/healthz >/dev/null ||
+  fail "the front network cannot reach Branchverse"
 if docker inspect -f '{{json .Config.Env}}' "$web" | grep -q "$token"; then fail "token leaked"; fi
 docker inspect -f '{{json .Config.Env}}' "$web" | grep -q "PUBLIC_URL=http://feature-hello.$domain" || fail "URL not passed"
 
 step "a new image redeploys and keeps data"
 docker exec "$web" sh -c 'echo keep-me > /www/data/marker.txt'
-push_app feature-hello feature-2
+push_app feature-hello feature-2 aaa2222
 change_repository '.pulls[0].sha = "aaa2222"'
 wait_for "the new version" serves feature-hello feature-2
 [ "$(page feature-hello /data/marker.txt)" = keep-me ] || fail "data was lost on redeploy"
 
+step "unchanged images are only checked"
+sleep 6
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+sleep 10
+requests=$(docker logs --since "$since" bv-test-registry 2>&1 | grep '/v2/app/manifests/' || true)
+contains '"HEAD ' <<<"$requests" || fail "the registry was not asked"
+if grep '"GET ' <<<"$requests"; then fail "unchanged images were downloaded again"; fi
+
+step "a branch is refreshed on request"
+key=$(curl -fsS -X POST -H "Host: $domain" "$base/api/api-key" | jq -r .key)
+# refresh <key> <branch> prints the status code.
+refresh() {
+  curl -s -o /dev/null -w '%{http_code}' -X POST -G -H "Host: $domain" -H "X-API-Key: $1" \
+    --data-urlencode "branch=$2" "$base/api/hooks/refresh"
+}
+# With a long interval, only a request can deploy after the first check.
+reconfigure 1h 0
+sleep 20
+push_app feature-hello feature-3 aaa3333
+change_repository '.pulls[0].sha = "aaa3333"'
+sleep 5
+serves feature-hello feature-2 || fail "deployed without a request"
+[ "$(refresh bv_wrong feature/hello)" = 401 ] || fail "a wrong key was accepted"
+[ "$(refresh "$key" unknown)" = 404 ] || fail "an unknown branch was accepted"
+[ "$(refresh "$key" feature/hello)" = 202 ] || fail "the refresh was refused"
+wait_for "the refreshed version" serves feature-hello feature-3
+[ "$(page feature-hello /data/marker.txt)" = keep-me ] || fail "data was lost on refresh"
+reconfigure 2s 0
+
 step "logs"
-api /api/previews/feature-hello/logs | jq -r .logs | grep -q 'web-1' || fail "no logs"
+api /api/previews/feature-hello/logs | jq -r .logs | contains 'web-1' || fail "no logs"
 
 step "reset"
 status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Host: $domain" -H 'Sec-Fetch-Site: same-site' \
@@ -181,28 +277,30 @@ status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Host: $domain" -H 'S
 [ "$status" = 403 ] || fail "cross-origin reset returned $status"
 page feature-hello /data/marker.txt >/dev/null || fail "data was removed by a rejected request"
 curl -fsS -X POST -H "Host: $domain" "$base/api/previews/feature-hello/reset"
-marker_gone() { [ "$(preview_field feature-hello resetPending)" = false ] && serves feature-hello feature-2 && ! page feature-hello /data/marker.txt; }
+marker_gone() { [ "$(preview_field feature-hello resetPending)" = false ] && serves feature-hello feature-3 && ! page feature-hello /data/marker.txt; }
 wait_for "the reset" marker_gone
 
 step "restart and recreation keep state and routes"
 docker exec "$web" sh -c 'echo survives > /www/data/marker.txt'
 compose restart branchverse
-wait_for "routing after restart" serves feature-hello feature-2
-compose up -d --force-recreate --wait --wait-timeout 60 branchverse
-wait_for "routing after recreation" serves feature-hello feature-2
+wait_for "routing after restart" serves feature-hello feature-3
+compose up -d --force-recreate branchverse
+wait_for "routing after recreation" serves feature-hello feature-3
 [ "$(page feature-hello /data/marker.txt)" = survives ] || fail "data was lost"
 
-step "backup and restore"
+step "backup and restore of the data directory"
 before=$(preview_field feature-hello deployedAt)
-compose exec -T branchverse /usr/local/bin/branchverse backup /data/backup.db
 compose stop branchverse
-docker run --rm -v branchverse_data:/data \
-  busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
-  sh -c 'rm -f /data/branchverse.db /data/branchverse.db-wal /data/branchverse.db-shm &&
-    mv /data/backup.db /data/branchverse.db && chown 65532:65532 /data/branchverse.db'
+mkdir "$work/backup"
+docker run --rm -v branchverse_data:/data:ro -v "$work/backup:/backup" "$busybox" \
+  tar -C /data -czf /backup/data.tar.gz .
+docker run --rm -v branchverse_data:/data "$busybox" find /data -mindepth 1 -delete
+docker run --rm -v branchverse_data:/data -v "$work/backup:/backup:ro" "$busybox" \
+  tar -C /data -xzf /backup/data.tar.gz
 compose start branchverse
-wait_for "the restored server" serves feature-hello feature-2
+wait_for "the restored server" serves feature-hello feature-3
 [ "$(preview_field feature-hello deployedAt)" = "$before" ] || fail "restored data differs"
+[ "$(refresh "$key" feature/hello)" = 202 ] || fail "the API key was not restored"
 
 step "a closed pull request removes everything"
 change_repository '.pulls = []'
@@ -222,9 +320,18 @@ change_repository '.pulls = []'
 gone() { [ -z "$(preview_field never-built status)" ]; }
 wait_for "removal of the waiting preview" gone
 
+step "old unused images are deleted"
+printf 'FROM %s\nLABEL branchverse.test=unused\n' "$busybox" | docker build -q -t bv-test-unused - >/dev/null
+sleep 2
+reconfigure 2s 1s
+unused_gone() { ! docker image inspect bv-test-unused; }
+wait_for "removal of the unused image" unused_gone
+docker image inspect "$IMAGE" >/dev/null || fail "an image in use was deleted"
+serves edge edge-1 || fail "edge was affected"
+
 step "routes return while GitHub is down"
 change_repository '.failing = true'
-compose up -d --force-recreate --wait --wait-timeout 60 branchverse
+compose up -d --force-recreate branchverse
 wait_for "routing without GitHub" serves edge edge-1
 change_repository '.failing = false'
 

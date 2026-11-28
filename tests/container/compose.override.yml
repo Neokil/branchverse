@@ -1,9 +1,4 @@
-# Applied on top of deploy/compose.yml: local image, a published port instead of
-# the tunnel, and the fake GitHub running on the host.
+# Applied on top of deploy/compose.yml: reaches the fake GitHub on the host.
 services:
   branchverse:
-    ports: ["127.0.0.1:18080:8080"]
     extra_hosts: ["host.docker.internal:host-gateway"]
-    environment:
-      BRANCHVERSE_GITHUB_API_URL: http://host.docker.internal:18081
-      BRANCHVERSE_PUBLIC_SCHEME: http
