@@ -104,7 +104,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 	engine := docker.New(cfg.DockerBinary, stacks, cfg.Container)
 	service := preview.NewService(preview.Config{
 		Domain: cfg.Domain, PublicScheme: cfg.PublicScheme, ComposeFile: cfg.ComposeFile,
-		Interval: cfg.PollInterval, DeployTimeout: cfg.DeployTimeout,
+		Persistent: preview.PersistentPreviews(cfg.PersistentBranches),
+		Interval:   cfg.PollInterval, DeployTimeout: cfg.DeployTimeout,
 	},
 		github.New(github.Options{
 			APIURL: cfg.GitHubAPIURL, Repository: cfg.Repository, Token: cfg.GitHubToken, EdgeBranch: cfg.EdgeBranch,

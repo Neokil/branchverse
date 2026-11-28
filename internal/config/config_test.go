@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,6 +92,24 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+func TestPersistentBranches(t *testing.T) {
+	cases := map[string]struct {
+		lines []string
+		want  []string
+	}{
+		"default":  {nil, []string{"latest", "edge"}},
+		"replaced": {[]string{"persistent_branches: [edge, release/1.x]"}, []string{"edge", "release/1.x"}},
+		"none":     {[]string{"persistent_branches: []"}, nil},
+		"no value": {[]string{"persistent_branches:"}, nil},
+	}
+	for name, tc := range cases {
+		cfg, err := config.Load(system(false), write(t, tc.lines...))
+		if err != nil || !slices.Equal(cfg.PersistentBranches, tc.want) {
+			t.Errorf("%s = %q, %v; want %q", name, cfg.PersistentBranches, err, tc.want)
+		}
+	}
+}
+
 func TestContainerDetection(t *testing.T) {
 	for value, want := range map[string]string{`""`: "abc123", "none": "", "named": "named"} {
 		cfg, err := config.Load(system(true), write(t, "container: "+value))
@@ -142,6 +161,9 @@ func TestInvalidValues(t *testing.T) {
 		{[]string{tokenFile}, "is empty"},
 		{[]string{tokenFile, "github_token: x"}, "only one"},
 		{[]string{"pol_interval: 1m"}, "pol_interval"},
+		{[]string{"persistent_branches: [two words]"}, "invalid branch name"},
+		{[]string{`persistent_branches: [""]`}, "invalid branch name"},
+		{[]string{"persistent_branches: [a, a]"}, "twice"},
 		{[]string{"domain: [a, b]"}, "parse configuration file"},
 		{[]string{"- not a mapping"}, "parse configuration file"},
 	}

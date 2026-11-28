@@ -30,17 +30,22 @@ test.beforeEach(async ({ page, request }) => {
   await expect(card(page, 'feature-login')).toContainText('Running');
 });
 
-test('lists latest, edge and every pull request of the repository', async ({ page }) => {
-  await expect(page.getByRole('article')).toHaveCount(5);
+test('lists the persistent previews and every pull request', async ({ page }) => {
+  await expect(page.getByRole('article')).toHaveCount(7);
   await expect(page.getByRole('article').getByRole('heading')).toHaveText([
     'latest',
     'edge',
+    'retired',
+    'staging',
     'noimage',
     'broken',
     'feature-login',
   ]);
   await expect(card(page, 'latest')).toContainText('v1.0.0');
   await expect(card(page, 'edge')).toContainText('Running');
+  await expect(card(page, 'staging')).toContainText('Persistent branch');
+  await expect(card(page, 'staging')).toContainText('Running');
+  await expect(card(page, 'retired')).toContainText('The branch "retired" does not exist.');
   await expect(card(page, 'noimage')).toContainText('Waiting for the image tagged "noimage"');
   await expect(card(page, 'broken')).toContainText('Failed');
   await expect(card(page, 'broken')).toContainText('unhealthy');
@@ -87,7 +92,7 @@ test('follows opened and closed pull requests', async ({ page, request }) => {
 
   await expect(card(page, 'brand-new')).toContainText('Running');
   await expect(card(page, 'feature-login')).toHaveCount(0);
-  await expect(page.getByRole('article')).toHaveCount(3);
+  await expect(page.getByRole('article')).toHaveCount(5);
 });
 
 test('keeps previews while GitHub fails and recovers', async ({ page, request }) => {

@@ -21,7 +21,9 @@ paths:
       summary: List all previews and the state of the repository sync
       responses:
         "200":
-          description: Overview. Previews are ordered latest, edge, then pull requests, newest first.
+          description: >
+            Overview. Previews are ordered latest, edge, persistent branches,
+            then pull requests, newest first.
           content:
             application/json:
               schema:
@@ -149,7 +151,7 @@ components:
           type: string
         kind:
           type: string
-          enum: [latest, edge, pull_request]
+          enum: [latest, edge, branch, pull_request]
         ref:
           type: string
           description: Branch or git tag; empty for latest without a release.

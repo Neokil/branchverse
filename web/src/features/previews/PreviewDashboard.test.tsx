@@ -33,6 +33,7 @@ describe('PreviewDashboard', () => {
               pullRequest: null,
             }),
             preview({ name: 'edge', kind: 'edge', ref: 'main', pullRequest: null }),
+            preview({ name: 'staging', kind: 'branch', ref: 'staging', pullRequest: null }),
             preview(),
           ],
         }),
@@ -56,6 +57,7 @@ describe('PreviewDashboard', () => {
     expect(latest).toHaveTextContent('No release has been published yet.');
     expect(latest).toHaveTextContent('Never');
     expect(await card('edge')).toHaveTextContent('Default branch');
+    expect(await card('staging')).toHaveTextContent('Persistent branch');
   });
 
   it('explains an empty list', async () => {

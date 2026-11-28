@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,6 +28,8 @@ func serve(t *testing.T, handler func(w http.ResponseWriter, r *http.Request, ba
 	base = server.URL
 	return github.New(github.Options{APIURL: server.URL + "/", Repository: "acme/app", Token: "secret"})
 }
+
+var latestAndEdge = preview.Persistent{Latest: true, Edge: true}
 
 func pull(number int, branch, headRepo string) string {
 	return fmt.Sprintf(`{"number":%d,"title":"PR %d","head":{"ref":%q,"sha":"sha%d","repo":%s},"base":{"repo":{"full_name":"acme/app"}}}`,
@@ -57,7 +60,7 @@ func TestSnapshot(t *testing.T) {
 		}
 	})
 
-	snapshot, err := client.Snapshot(context.Background())
+	snapshot, err := client.Snapshot(context.Background(), latestAndEdge)
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -92,9 +95,49 @@ func TestSnapshotWithoutRelease(t *testing.T) {
 			fmt.Fprint(w, "sha")
 		}
 	})
-	snapshot, err := client.Snapshot(context.Background())
+	snapshot, err := client.Snapshot(context.Background(), latestAndEdge)
 	if err != nil || snapshot.Release != nil {
 		t.Errorf("Snapshot = %+v, %v", snapshot, err)
+	}
+}
+
+func TestSnapshotOfPersistentBranches(t *testing.T) {
+	client := serve(t, func(w http.ResponseWriter, r *http.Request, _ string) {
+		switch r.URL.EscapedPath() {
+		case "/repos/acme/app/pulls":
+			fmt.Fprint(w, "[]")
+		case "/repos/acme/app/commits/heads%2Frelease%2F1":
+			fmt.Fprint(w, "releasesha")
+		case "/repos/acme/app/commits/heads%2Fgone":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			fmt.Fprint(w, `{"message":"No commit found for SHA: heads/gone"}`)
+		default:
+			// Neither the release nor the default branch is wanted.
+			t.Errorf("unexpected request %s", r.URL.EscapedPath())
+			w.WriteHeader(http.StatusTeapot)
+		}
+	})
+	snapshot, err := client.Snapshot(context.Background(), preview.Persistent{Branches: []string{"release/1", "gone"}})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	want := map[string]string{"release/1": "releasesha"}
+	if !maps.Equal(snapshot.Branches, want) || snapshot.Release != nil || snapshot.Edge != (preview.Revision{}) {
+		t.Errorf("snapshot = %+v", snapshot)
+	}
+}
+
+func TestUnreadableBranchFailsTheSnapshot(t *testing.T) {
+	client := serve(t, func(w http.ResponseWriter, r *http.Request, _ string) {
+		if r.URL.Path == "/repos/acme/app/pulls" {
+			fmt.Fprint(w, "[]")
+			return
+		}
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	_, err := client.Snapshot(context.Background(), preview.Persistent{Branches: []string{"develop"}})
+	if err == nil || !strings.Contains(err.Error(), "develop") {
+		t.Errorf("Snapshot = %v", err)
 	}
 }
 
@@ -138,7 +181,7 @@ func TestSnapshotFailures(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := serve(t, tc.handler).Snapshot(context.Background())
+			_, err := serve(t, tc.handler).Snapshot(context.Background(), latestAndEdge)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("error = %v, want %q", err, tc.want)
 			}

@@ -1,6 +1,13 @@
 import type { Preview, PreviewStatus } from '../../api/client';
 import { RelativeTime } from '../../components/RelativeTime';
 
+const kindLabels: Record<Preview['kind'], string> = {
+  latest: 'Latest release',
+  edge: 'Default branch',
+  branch: 'Persistent branch',
+  pull_request: 'Pull request',
+};
+
 const statusLabels: Record<PreviewStatus, string> = {
   pending: 'Pending',
   deploying: 'Deploying',
@@ -33,10 +40,8 @@ export function PreviewCard({ preview, onShowLogs, onReset }: PreviewCardProps) 
             <a href={pullRequest.url}>
               #{pullRequest.number} {pullRequest.title}
             </a>
-          ) : preview.kind === 'latest' ? (
-            'Latest release'
           ) : (
-            'Default branch'
+            kindLabels[preview.kind]
           )}
         </p>
 

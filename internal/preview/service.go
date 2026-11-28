@@ -23,9 +23,11 @@ const (
 // Config are the settings of the service.
 type Config struct {
 	// Domain serves the overview page; previews use subdomains of it.
-	Domain        string
-	PublicScheme  string
-	ComposeFile   string
+	Domain       string
+	PublicScheme string
+	ComposeFile  string
+	// Persistent lists the previews that always exist.
+	Persistent    Persistent
 	Interval      time.Duration
 	DeployTimeout time.Duration
 }
@@ -130,7 +132,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	}
 
 	var jobs []func()
-	for _, target := range Plan(snapshot) {
+	for _, target := range Plan(snapshot, s.config.Persistent) {
 		p, known := byName[target.Name]
 		delete(byName, target.Name)
 		if !known || p.Commit != target.Commit || p.Status == StatusRemoving {
@@ -157,7 +159,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 func (s *Service) snapshot(ctx context.Context) (Snapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	return s.source.Snapshot(ctx)
+	return s.source.Snapshot(ctx, s.config.Persistent)
 }
 
 func runBounded(jobs []func()) {
@@ -320,19 +322,20 @@ func (s *Service) remove(ctx context.Context, p Preview) {
 	s.logger.Info("preview removed", "preview", p.Name)
 }
 
-// List returns latest, edge and then the pull requests, newest first.
+// List returns latest, edge, the persistent branches and then the pull
+// requests, newest first.
 func (s *Service) List(ctx context.Context) ([]Preview, error) {
 	previews, err := s.repo.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list previews: %w", err)
 	}
-	rank := map[Kind]int{KindLatest: 0, KindEdge: 1, KindPullRequest: 2}
+	rank := map[Kind]int{KindLatest: 0, KindEdge: 1, KindBranch: 2, KindPullRequest: 3}
 	slices.SortFunc(previews, func(a, b Preview) int {
-		return cmp.Or(
-			cmp.Compare(rank[a.Kind], rank[b.Kind]),
-			cmp.Compare(b.PullRequest, a.PullRequest),
-			cmp.Compare(a.Name, b.Name),
-		)
+		newestFirst := 0
+		if a.Kind == KindPullRequest {
+			newestFirst = cmp.Compare(b.PullRequest, a.PullRequest)
+		}
+		return cmp.Or(cmp.Compare(rank[a.Kind], rank[b.Kind]), newestFirst, cmp.Compare(a.Name, b.Name))
 	})
 	return previews, nil
 }

@@ -16,6 +16,7 @@ const host = process.env.HOST ?? '127.0.0.1';
  * @property {{number: number, title: string, branch: string, sha: string, fork?: boolean}[]} pulls
  * @property {{tag: string, sha: string} | null} release
  * @property {string} edge        commit of the default branch
+ * @property {Record<string, string>} [branches]  commits of further branches
  * @property {string} compose     compose.preview.yml of every commit
  * @property {Record<string, string>} [files]  overrides per commit
  * @property {boolean} [failing]  answer every API request with an error
@@ -58,8 +59,13 @@ function route(url, response) {
   if (state.release && path === `/repos/acme/app/commits/tags/${state.release.tag}`) {
     return send(response, 200, state.release.sha, 'text/plain');
   }
-  if (path === '/repos/acme/app/commits/heads/main') {
-    return send(response, 200, state.edge, 'text/plain');
+  const heads = '/repos/acme/app/commits/heads/';
+  if (path.startsWith(heads)) {
+    const branch = path.slice(heads.length);
+    const commit = branch === 'main' ? state.edge : state.branches?.[branch];
+    return commit
+      ? send(response, 200, commit, 'text/plain')
+      : send(response, 422, { message: `No commit found for SHA: heads/${branch}` });
   }
   if (path === '/repos/acme/app/contents/compose.preview.yml') {
     const content = state.files?.[url.searchParams.get('ref') ?? ''] ?? state.compose;

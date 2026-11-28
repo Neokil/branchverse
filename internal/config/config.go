@@ -45,26 +45,29 @@ type Config struct {
 	DataDir       string
 	PublicScheme  string
 	DockerBinary  string
+	// PersistentBranches always have a preview. "latest" and "edge" are special.
+	PersistentBranches []string
 	// Container is the Docker container Branchverse runs in, if any.
 	Container string
 }
 
 // file is the layout of the configuration file.
 type file struct {
-	Repository      string `yaml:"repository"`
-	Domain          string `yaml:"domain"`
-	PublicScheme    string `yaml:"public_scheme"`
-	EdgeBranch      string `yaml:"edge_branch"`
-	ComposeFile     string `yaml:"compose_file"`
-	GitHubToken     string `yaml:"github_token"`
-	GitHubTokenFile string `yaml:"github_token_file"`
-	GitHubAPIURL    string `yaml:"github_api_url"`
-	PollInterval    string `yaml:"poll_interval"`
-	DeployTimeout   string `yaml:"deploy_timeout"`
-	ListenAddress   string `yaml:"listen_address"`
-	DataDir         string `yaml:"data_dir"`
-	Container       string `yaml:"container"`
-	DockerBinary    string `yaml:"docker_bin"`
+	Repository         string   `yaml:"repository"`
+	Domain             string   `yaml:"domain"`
+	PublicScheme       string   `yaml:"public_scheme"`
+	PersistentBranches []string `yaml:"persistent_branches"`
+	EdgeBranch         string   `yaml:"edge_branch"`
+	ComposeFile        string   `yaml:"compose_file"`
+	GitHubToken        string   `yaml:"github_token"`
+	GitHubTokenFile    string   `yaml:"github_token_file"`
+	GitHubAPIURL       string   `yaml:"github_api_url"`
+	PollInterval       string   `yaml:"poll_interval"`
+	DeployTimeout      string   `yaml:"deploy_timeout"`
+	ListenAddress      string   `yaml:"listen_address"`
+	DataDir            string   `yaml:"data_dir"`
+	Container          string   `yaml:"container"`
+	DockerBinary       string   `yaml:"docker_bin"`
 }
 
 // System provides access to the surroundings of the process.
@@ -111,6 +114,8 @@ func Create(path string) (created bool, err error) {
 var (
 	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$`)
 	domainPattern     = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	// Git allows none of these characters in a branch name.
+	branchPattern = regexp.MustCompile(`^[^\s\x00-\x1f\x7f~^:?*\[\\]+$`)
 )
 
 // Load reads and validates the configuration file at path, reporting every
@@ -188,6 +193,18 @@ func (f file) config(system System, dir string) (Config, error) {
 	}
 	if _, _, err := net.SplitHostPort(cfg.ListenAddr); err != nil {
 		addf("listen_address is invalid: %w", err)
+	}
+	listed := map[string]bool{}
+	for _, entry := range f.PersistentBranches {
+		switch {
+		case !branchPattern.MatchString(entry):
+			addf("persistent_branches contains an invalid branch name: %q", entry)
+		case listed[entry]:
+			addf("persistent_branches lists %q twice", entry)
+		default:
+			listed[entry] = true
+			cfg.PersistentBranches = append(cfg.PersistentBranches, entry)
+		}
 	}
 	for key, value := range map[string]string{
 		"compose_file": cfg.ComposeFile, "data_dir": cfg.DataDir, "docker_bin": cfg.DockerBinary,

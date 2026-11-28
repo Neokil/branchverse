@@ -31,7 +31,9 @@ type fakeSource struct {
 	fileErr  error
 }
 
-func (f *fakeSource) Snapshot(context.Context) (preview.Snapshot, error) { return f.snapshot, f.err }
+func (f *fakeSource) Snapshot(context.Context, preview.Persistent) (preview.Snapshot, error) {
+	return f.snapshot, f.err
+}
 
 func (f *fakeSource) File(_ context.Context, commit, _ string) ([]byte, error) {
 	if f.fileErr != nil {
@@ -122,7 +124,7 @@ type fixture struct {
 	store   *storage.Store
 }
 
-func newFixture(t *testing.T) fixture {
+func newFixture(t *testing.T, change ...func(*preview.Config)) fixture {
 	t.Helper()
 	store, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -135,10 +137,15 @@ func newFixture(t *testing.T) fixture {
 		PullRequests: []preview.PullRequest{{Number: 1, Branch: "feat", Commit: "c1", Title: "Feature"}},
 	}}
 	engine := &fakeEngine{pullErr: map[string]error{}, upErr: map[string]error{}, rmErr: map[string]error{}, imageID: "img1"}
-	service := preview.NewService(preview.Config{
+	config := preview.Config{
 		Domain: "example.com", PublicScheme: "https", ComposeFile: "compose.preview.yml",
-		Interval: time.Hour, DeployTimeout: time.Minute,
-	}, source, engine, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		Persistent: preview.Persistent{Latest: true, Edge: true},
+		Interval:   time.Hour, DeployTimeout: time.Minute,
+	}
+	for _, apply := range change {
+		apply(&config)
+	}
+	service := preview.NewService(config, source, engine, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return fixture{service, source, engine, store}
 }
 
@@ -193,6 +200,42 @@ func TestDeploysEveryTarget(t *testing.T) {
 	}
 	if state := f.service.SyncState(); state.LastSuccess == nil || state.Error != "" {
 		t.Errorf("state = %+v", state)
+	}
+}
+
+func TestPersistentBranches(t *testing.T) {
+	f := newFixture(t, func(c *preview.Config) {
+		c.Persistent = preview.Persistent{Branches: []string{"develop", "staging"}}
+	})
+	f.source.snapshot.Branches = map[string]string{"develop": "d1", "staging": "s1"}
+	f.source.snapshot.PullRequests = []preview.PullRequest{
+		{Number: 1, Branch: "feat", Commit: "c1"},
+		{Number: 2, Branch: "zzz", Commit: "c2"},
+	}
+	f.sync(t)
+
+	list, err := f.service.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range list {
+		names = append(names, p.Name)
+	}
+	if want := []string{"develop", "staging", "zzz", "feat"}; !slices.Equal(names, want) {
+		t.Errorf("previews = %v, want %v", names, want)
+	}
+
+	// A deleted branch keeps its running preview and data.
+	f.engine.reset()
+	delete(f.source.snapshot.Branches, "staging")
+	f.sync(t)
+	p := f.get(t, "staging")
+	if p.Status != preview.StatusWaiting || f.upstream(t, "staging") == "" {
+		t.Errorf("preview = %+v", p)
+	}
+	if calls := f.engine.callsFor("bv-staging"); len(calls) != 0 {
+		t.Errorf("calls = %v", calls)
 	}
 }
 

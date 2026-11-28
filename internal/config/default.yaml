@@ -12,6 +12,13 @@ domain: ""
 # Scheme of the public addresses: https or http.
 public_scheme: https
 
+# Previews that always exist, next to those of the pull requests. "latest" is
+# the newest release and "edge" the default branch; every other entry is the name
+# of a branch. Removing an entry removes its preview and data.
+persistent_branches:
+  - latest
+  - edge
+
 # Branch behind "edge". Empty selects the default branch of the repository.
 edge_branch: ""
 

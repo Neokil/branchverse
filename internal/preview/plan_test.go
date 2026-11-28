@@ -1,6 +1,7 @@
 package preview_test
 
 import (
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -54,6 +55,8 @@ func TestName(t *testing.T) {
 	}
 }
 
+var latestAndEdge = preview.Persistent{Latest: true, Edge: true}
+
 func TestPlan(t *testing.T) {
 	targets := preview.Plan(preview.Snapshot{
 		Release: &preview.Revision{Ref: "v1.2.0", Commit: "r1"},
@@ -65,7 +68,7 @@ func TestPlan(t *testing.T) {
 			{Number: 6, Branch: "from-fork", Commit: "c6", FromFork: true},
 			{Number: 7, Branch: "edge", Commit: "c7"},
 		},
-	})
+	}, latestAndEdge)
 
 	if len(targets) != 5 {
 		t.Fatalf("got %d targets: %+v", len(targets), targets)
@@ -92,8 +95,54 @@ func TestPlan(t *testing.T) {
 }
 
 func TestPlanWithoutRelease(t *testing.T) {
-	targets := preview.Plan(preview.Snapshot{Edge: preview.Revision{Ref: "main", Commit: "e1"}})
+	targets := preview.Plan(preview.Snapshot{Edge: preview.Revision{Ref: "main", Commit: "e1"}}, latestAndEdge)
 	if len(targets) != 2 || targets[0].Name != "latest" || targets[0].Waiting == "" {
 		t.Errorf("targets = %+v", targets)
+	}
+}
+
+func TestPersistentPreviews(t *testing.T) {
+	got := preview.PersistentPreviews([]string{"develop", "edge", "release/1"})
+	want := preview.Persistent{Edge: true, Branches: []string{"develop", "release/1"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("PersistentPreviews = %+v, want %+v", got, want)
+	}
+	if got := preview.PersistentPreviews(nil); !reflect.DeepEqual(got, preview.Persistent{}) {
+		t.Errorf("PersistentPreviews(nil) = %+v", got)
+	}
+}
+
+func TestPlanPersistentBranches(t *testing.T) {
+	targets := preview.Plan(preview.Snapshot{
+		Branches: map[string]string{"develop": "d1", "release/1": "r1", "edge": "x1"},
+		PullRequests: []preview.PullRequest{
+			{Number: 2, Branch: "develop", Commit: "d1", Title: "Second"},
+			{Number: 1, Branch: "develop", Commit: "d1", Title: "First"},
+			{Number: 3, Branch: "release-1", Commit: "c3"},
+			{Number: 4, Branch: "gone", Commit: "c4", FromFork: true},
+		},
+	}, preview.Persistent{Branches: []string{"develop", "release/1", "gone"}})
+
+	if len(targets) != 4 {
+		t.Fatalf("got %d targets: %+v", len(targets), targets)
+	}
+	develop := targets[0]
+	want := preview.Target{
+		Name: "develop", Kind: preview.KindBranch, Ref: "develop", Tag: "develop", Commit: "d1",
+		PullRequest: 1, Title: "First",
+	}
+	if develop != want {
+		t.Errorf("develop = %+v, want %+v", develop, want)
+	}
+	if release := targets[1]; release.Name != "release-1" || release.Tag != "release-1" || release.Conflict != "" {
+		t.Errorf("release = %+v", release)
+	}
+	if gone := targets[2]; gone.Kind != preview.KindBranch || gone.PullRequest != 0 ||
+		!strings.Contains(gone.Waiting, "does not exist") {
+		t.Errorf("missing branch = %+v", gone)
+	}
+	// A persistent branch keeps its image tag.
+	if clash := targets[3]; clash.PullRequest != 3 || clash.Conflict == "" || clash.Name == "release-1" {
+		t.Errorf("pull request using the tag of a persistent branch = %+v", clash)
 	}
 }

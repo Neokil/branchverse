@@ -15,6 +15,7 @@ type Kind string
 const (
 	KindLatest      Kind = "latest"
 	KindEdge        Kind = "edge"
+	KindBranch      Kind = "branch"
 	KindPullRequest Kind = "pull_request"
 )
 
@@ -52,7 +53,8 @@ type Target struct {
 	// Tag is the image tag.
 	Tag    string
 	Commit string
-	// PullRequest and Title are only set for pull request previews.
+	// PullRequest and Title are set while the preview belongs to an open pull
+	// request.
 	PullRequest int
 	Title       string
 	// Waiting explains why there is nothing to deploy yet.
@@ -90,19 +92,50 @@ type PullRequest struct {
 	FromFork bool
 }
 
+// Persistent lists the previews that exist independently of pull requests.
+type Persistent struct {
+	// Latest is the preview of the newest release.
+	Latest bool
+	// Edge is the preview of the default branch.
+	Edge bool
+	// Branches are further branches that always have a preview.
+	Branches []string
+}
+
+// PersistentPreviews reads a list of names: "latest" and "edge" are special,
+// every other name is a branch.
+func PersistentPreviews(names []string) Persistent {
+	var persistent Persistent
+	for _, name := range names {
+		switch name {
+		case string(KindLatest):
+			persistent.Latest = true
+		case string(KindEdge):
+			persistent.Edge = true
+		default:
+			persistent.Branches = append(persistent.Branches, name)
+		}
+	}
+	return persistent
+}
+
 // Snapshot is the state of the repository at one point in time.
 type Snapshot struct {
 	PullRequests []PullRequest
-	// Release is nil when no release has been published.
+	// Release is nil when no release has been published or latest is not wanted.
 	Release *Revision
-	Edge    Revision
+	// Edge is empty if edge is not wanted.
+	Edge Revision
+	// Branches maps the persistent branches that exist to their commit.
+	Branches map[string]string
 }
 
 // Source reads the repository that is being previewed.
 type Source interface {
-	// Snapshot must fail rather than return partial data, because previews
+	// Snapshot reads the pull requests and what the persistent previews point
+	// to. It must fail rather than return partial data, because previews
 	// missing from a snapshot are deleted together with their data.
-	Snapshot(ctx context.Context) (Snapshot, error)
+	Snapshot(ctx context.Context, persistent Persistent) (Snapshot, error)
 	// File returns ErrFileNotFound if the commit does not contain the path.
 	File(ctx context.Context, commit, path string) ([]byte, error)
 }

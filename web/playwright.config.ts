@@ -10,6 +10,7 @@ const settings = Buffer.from(
     repository: 'acme/app',
     domain: 'localhost',
     public_scheme: 'http',
+    persistent_branches: ['latest', 'edge', 'staging', 'retired'],
     listen_address: `127.0.0.1:${appPort}`,
     data_dir: paths.data,
     github_api_url: githubUrl,

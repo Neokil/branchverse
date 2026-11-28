@@ -90,8 +90,8 @@ type repository struct {
 }
 
 // Snapshot implements preview.Source.
-func (c *Client) Snapshot(ctx context.Context) (preview.Snapshot, error) {
-	var snapshot preview.Snapshot
+func (c *Client) Snapshot(ctx context.Context, persistent preview.Persistent) (preview.Snapshot, error) {
+	snapshot := preview.Snapshot{Branches: map[string]string{}}
 
 	pullRequests, err := c.pullRequests(ctx)
 	if err != nil {
@@ -99,35 +99,61 @@ func (c *Client) Snapshot(ctx context.Context) (preview.Snapshot, error) {
 	}
 	snapshot.PullRequests = pullRequests
 
+	if persistent.Latest {
+		if snapshot.Release, err = c.latestRelease(ctx); err != nil {
+			return snapshot, err
+		}
+	}
+	if persistent.Edge {
+		if snapshot.Edge, err = c.edge(ctx); err != nil {
+			return snapshot, err
+		}
+	}
+	for _, branch := range persistent.Branches {
+		commit, err := c.commit(ctx, "heads/"+branch)
+		switch {
+		case errors.Is(err, errNotFound):
+		case err != nil:
+			return snapshot, fmt.Errorf("resolve branch %s: %w", branch, err)
+		default:
+			snapshot.Branches[branch] = commit
+		}
+	}
+	return snapshot, nil
+}
+
+// latestRelease returns nil if no release has been published.
+func (c *Client) latestRelease(ctx context.Context) (*preview.Revision, error) {
 	var release struct {
 		TagName string `json:"tag_name"`
 	}
 	switch err := c.getJSON(ctx, c.repoURL("/releases/latest"), &release); {
 	case errors.Is(err, errNotFound):
+		return nil, nil
 	case err != nil:
-		return snapshot, fmt.Errorf("read latest release: %w", err)
-	default:
-		commit, err := c.commit(ctx, "tags/"+release.TagName)
-		if err != nil {
-			return snapshot, fmt.Errorf("resolve release %s: %w", release.TagName, err)
-		}
-		snapshot.Release = &preview.Revision{Ref: release.TagName, Commit: commit}
+		return nil, fmt.Errorf("read latest release: %w", err)
 	}
+	commit, err := c.commit(ctx, "tags/"+release.TagName)
+	if err != nil {
+		return nil, fmt.Errorf("resolve release %s: %w", release.TagName, err)
+	}
+	return &preview.Revision{Ref: release.TagName, Commit: commit}, nil
+}
 
+func (c *Client) edge(ctx context.Context) (preview.Revision, error) {
 	branch := c.options.EdgeBranch
 	if branch == "" {
 		var repo repository
 		if err := c.getJSON(ctx, c.repoURL(""), &repo); err != nil {
-			return snapshot, fmt.Errorf("read repository: %w", err)
+			return preview.Revision{}, fmt.Errorf("read repository: %w", err)
 		}
 		branch = repo.DefaultBranch
 	}
 	commit, err := c.commit(ctx, "heads/"+branch)
 	if err != nil {
-		return snapshot, fmt.Errorf("resolve branch %s: %w", branch, err)
+		return preview.Revision{}, fmt.Errorf("resolve branch %s: %w", branch, err)
 	}
-	snapshot.Edge = preview.Revision{Ref: branch, Commit: commit}
-	return snapshot, nil
+	return preview.Revision{Ref: branch, Commit: commit}, nil
 }
 
 func (c *Client) pullRequests(ctx context.Context) ([]preview.PullRequest, error) {
@@ -247,7 +273,9 @@ func (c *Client) get(ctx context.Context, target, accept string, limit int64) (b
 	}
 	defer func() { err = errors.Join(err, response.Body.Close()) }()
 
-	if response.StatusCode == http.StatusNotFound {
+	// A commit that does not exist is reported as unprocessable.
+	if response.StatusCode == http.StatusNotFound ||
+		accept == acceptSHA && response.StatusCode == http.StatusUnprocessableEntity {
 		return nil, nil, errNotFound
 	}
 	if response.StatusCode != http.StatusOK {

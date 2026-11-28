@@ -95,7 +95,7 @@ export interface components {
     Preview: {
       name: string;
       /** @enum {string} */
-      kind: 'latest' | 'edge' | 'pull_request';
+      kind: 'latest' | 'edge' | 'branch' | 'pull_request';
       /** @description Branch or git tag; empty for latest without a release. */
       ref: string;
       imageTag: string;
@@ -175,7 +175,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Overview. Previews are ordered latest, edge, then pull requests, newest first. */
+      /** @description Overview. Previews are ordered latest, edge, persistent branches, then pull requests, newest first. */
       200: {
         headers: {
           [name: string]: unknown;

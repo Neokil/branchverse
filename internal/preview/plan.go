@@ -55,49 +55,81 @@ func reserved(name string) bool {
 	return name == string(KindLatest) || name == string(KindEdge)
 }
 
-// Plan returns the previews that should exist for a snapshot: latest, edge and
-// one per branch with an open pull request. Pull requests from forks are
-// ignored, because they are not trusted to define what runs on the server.
-func Plan(snapshot Snapshot) []Target {
-	latest := Target{Name: string(KindLatest), Kind: KindLatest, Tag: string(KindLatest)}
-	if snapshot.Release != nil {
-		latest.Ref, latest.Commit = snapshot.Release.Ref, snapshot.Release.Commit
-	} else {
-		latest.Waiting = "No release has been published yet."
+// Plan returns the previews that should exist for a snapshot: the persistent
+// ones and one per branch with an open pull request. Pull requests from forks
+// are ignored, because they are not trusted to define what runs on the server.
+func Plan(snapshot Snapshot, persistent Persistent) []Target {
+	p := planner{tags: map[string]string{}, branches: map[string]int{}}
+	if persistent.Latest {
+		latest := Target{Name: string(KindLatest), Kind: KindLatest, Tag: string(KindLatest)}
+		if snapshot.Release != nil {
+			latest.Ref, latest.Commit = snapshot.Release.Ref, snapshot.Release.Commit
+		} else {
+			latest.Waiting = "No release has been published yet."
+		}
+		p.targets = append(p.targets, latest)
 	}
-	edge := Target{
-		Name: string(KindEdge), Kind: KindEdge, Tag: string(KindEdge),
-		Ref: snapshot.Edge.Ref, Commit: snapshot.Edge.Commit,
+	if persistent.Edge {
+		p.targets = append(p.targets, Target{
+			Name: string(KindEdge), Kind: KindEdge, Tag: string(KindEdge),
+			Ref: snapshot.Edge.Ref, Commit: snapshot.Edge.Commit,
+		})
 	}
-	targets := []Target{latest, edge}
+	for _, branch := range persistent.Branches {
+		target := Target{
+			Name: Name(branch), Kind: KindBranch, Ref: branch, Tag: ImageTag(branch),
+			Commit: snapshot.Branches[branch],
+		}
+		if target.Commit == "" {
+			target.Waiting = fmt.Sprintf("The branch %q does not exist.", branch)
+		}
+		p.addBranch(target)
+	}
 
 	pullRequests := slices.Clone(snapshot.PullRequests)
 	slices.SortFunc(pullRequests, func(a, b PullRequest) int { return cmp.Compare(a.Number, b.Number) })
-
-	branches := map[string]bool{}
-	tags := map[string]string{}
 	for _, pr := range pullRequests {
-		// Several pull requests can share one branch; they share its preview.
-		if pr.FromFork || branches[pr.Branch] {
+		if pr.FromFork {
 			continue
 		}
-		branches[pr.Branch] = true
-		target := Target{
+		// A branch has one preview, shared by its pull requests. The oldest one
+		// is shown, also on a persistent preview.
+		if i, planned := p.branches[pr.Branch]; planned {
+			if p.targets[i].PullRequest == 0 {
+				p.targets[i].PullRequest, p.targets[i].Title = pr.Number, pr.Title
+			}
+			continue
+		}
+		p.addBranch(Target{
 			Name: Name(pr.Branch), Kind: KindPullRequest, Ref: pr.Branch, Tag: ImageTag(pr.Branch),
 			Commit: pr.Commit, PullRequest: pr.Number, Title: pr.Title,
-		}
-		switch other, taken := tags[target.Tag]; {
-		case reserved(target.Tag):
-			target.Conflict = fmt.Sprintf("The branch uses the reserved image tag %q. Rename the branch.", target.Tag)
-		case target.Tag == "":
-			target.Conflict = "The branch name cannot be turned into an image tag. Rename the branch."
-		case taken:
-			target.Name = withHash(target.Name, pr.Branch)
-			target.Conflict = fmt.Sprintf("Branch %q produces the same image tag %q. Rename one of the branches.", other, target.Tag)
-		default:
-			tags[target.Tag] = pr.Branch
-		}
-		targets = append(targets, target)
+		})
 	}
-	return targets
+	return p.targets
+}
+
+type planner struct {
+	targets []Target
+	// tags maps image tags to the branch that uses them.
+	tags map[string]string
+	// branches maps branches to their position in targets.
+	branches map[string]int
+}
+
+// addBranch adds the preview of a branch. The first branch to use an image tag
+// keeps it; later ones are listed as conflicting.
+func (p *planner) addBranch(target Target) {
+	switch other, taken := p.tags[target.Tag]; {
+	case reserved(target.Tag):
+		target.Conflict = fmt.Sprintf("The branch uses the reserved image tag %q. Rename the branch.", target.Tag)
+	case target.Tag == "":
+		target.Conflict = "The branch name cannot be turned into an image tag. Rename the branch."
+	case taken:
+		target.Name = withHash(target.Name, target.Ref)
+		target.Conflict = fmt.Sprintf("Branch %q produces the same image tag %q. Rename one of the branches.", other, target.Tag)
+	default:
+		p.tags[target.Tag] = target.Ref
+	}
+	p.branches[target.Ref] = len(p.targets)
+	p.targets = append(p.targets, target)
 }
