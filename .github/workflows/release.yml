@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    uses: ./.github/workflows/quality.yml
+  browsers:
+    uses: ./.github/workflows/browsers.yml
+  container:
+    uses: ./.github/workflows/container.yml
+
+  publish:
+    name: Publish the image
+    needs: [quality, browsers, container]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/neokil/branchverse
+      TAG: ${{ github.event.release.tag_name }}
+      PRERELEASE: ${{ github.event.release.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the version
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "The release tag must look like v1.2.3 or v1.2.3-rc.1" >&2
+            exit 1
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Refuse to replace a published version
+        run: |
+          if output=$(docker buildx imagetools inspect "$IMAGE:$TAG" 2>&1); then
+            echo "$IMAGE:$TAG already exists" >&2
+            exit 1
+          fi
+          # Any other failure, such as a network error, must also stop here.
+          if ! printf '%s' "$output" | grep -qi 'not found'; then
+            printf '%s\n' "$output" >&2
+            exit 1
+          fi
+      - name: Select the tags
+        id: tags
+        run: |
+          {
+            echo 'tags<<EOF'
+            echo "$IMAGE:$TAG"
+            if [ "$PRERELEASE" = false ]; then echo "$IMAGE:latest"; fi
+            echo EOF
+          } >>"$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: VERSION=${{ env.TAG }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ env.TAG }}
+            org.opencontainers.image.licenses=MIT
+          sbom: true
+          provenance: mode=max
