@@ -1,0 +1,152 @@
+package docker_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/Neokil/branchverse/internal/docker"
+	"github.com/Neokil/branchverse/internal/preview"
+)
+
+// build compiles the fake Docker CLI and returns its path.
+func build(t *testing.T) string {
+	t.Helper()
+	binary := filepath.Join(t.TempDir(), "docker")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	command := exec.Command("go", "build", "-o", binary, "../../tests/fakedocker")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("build fake docker: %v\n%s", err, output)
+	}
+	return binary
+}
+
+func calls(t *testing.T, binary string) []string {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(filepath.Dir(binary), "calls.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(filepath.Dir(binary), "calls.log")); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(content)), "\n")
+}
+
+func TestEngine(t *testing.T) {
+	binary := build(t)
+	dir := t.TempDir()
+	engine := docker.New(binary, dir, "self")
+	ctx := context.Background()
+	t.Setenv("BRANCHVERSE_GITHUB_TOKEN", "secret")
+
+	if err := engine.Write("bv-app", []byte(`{"services":{}}`)); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	file := filepath.Join(dir, "bv-app", "compose.json")
+	if _, err := os.Stat(file); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("deploy", func(t *testing.T) {
+		if err := engine.Pull(ctx, "bv-app", []string{"web", "worker"}); err != nil {
+			t.Fatalf("Pull: %v", err)
+		}
+		if err := engine.Up(ctx, "bv-app"); err != nil {
+			t.Fatalf("Up: %v", err)
+		}
+		// The fake reports that the network is already connected.
+		if err := engine.Attach(ctx, "bv-app-edge"); err != nil {
+			t.Fatalf("Attach: %v", err)
+		}
+		ids, err := engine.ImageIDs(ctx, "bv-app")
+		if err != nil || ids != "sha256:0123456789ab" {
+			t.Fatalf("ImageIDs = %q, %v", ids, err)
+		}
+		recorded := calls(t, binary)
+		prefix := "compose --ansi never --project-name bv-app --project-directory " +
+			filepath.Dir(file) + " --file " + file + " "
+		for i, want := range []string{
+			prefix + "pull --quiet web worker\t",
+			prefix + "up --detach --no-build --remove-orphans --wait --wait-timeout 300\t",
+			"network connect bv-app-edge self\t",
+			prefix + "images --quiet\t",
+		} {
+			if !strings.HasPrefix(recorded[i], want) {
+				t.Errorf("call %d = %q, want prefix %q", i, recorded[i], want)
+			}
+			if strings.Contains(recorded[i], "BRANCHVERSE") {
+				t.Errorf("secrets leaked into the Docker environment: %q", recorded[i])
+			}
+		}
+	})
+
+	t.Run("logs include both streams", func(t *testing.T) {
+		logs, err := engine.Logs(ctx, "bv-app", 10)
+		if err != nil || !strings.Contains(logs, "listening") || !strings.Contains(logs, "stderr") {
+			t.Errorf("Logs = %q, %v", logs, err)
+		}
+		calls(t, binary)
+	})
+
+	t.Run("remove", func(t *testing.T) {
+		if err := engine.Remove(ctx, "bv-app", "bv-app-edge"); err != nil {
+			t.Fatalf("Remove: %v", err)
+		}
+		joined := strings.Join(calls(t, binary), "\n")
+		for _, want := range []string{
+			"network disconnect --force bv-app-edge self",
+			"down --volumes --remove-orphans",
+			"volume ls --quiet --filter label=com.docker.compose.project=bv-app",
+			"volume rm ",
+		} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("missing call %q in\n%s", want, joined)
+			}
+		}
+		if _, err := os.Stat(filepath.Dir(file)); !errors.Is(err, os.ErrNotExist) {
+			t.Error("stack directory was not deleted")
+		}
+	})
+
+	t.Run("failures", func(t *testing.T) {
+		if err := engine.Pull(ctx, "bv-noimage", nil); !errors.Is(err, preview.ErrImageNotFound) {
+			t.Errorf("Pull = %v, want ErrImageNotFound", err)
+		}
+		if err := engine.Up(ctx, "bv-broken"); err == nil || !strings.Contains(err.Error(), "unhealthy") {
+			t.Errorf("Up = %v", err)
+		}
+		if err := engine.Write("bv-slowrm", []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+		if err := engine.Remove(ctx, "bv-slowrm", "n"); err == nil {
+			t.Error("Remove hid the failure")
+		}
+		if _, err := os.Stat(filepath.Join(dir, "bv-slowrm", "compose.json")); err != nil {
+			t.Error("the model must be kept until removal succeeds")
+		}
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		if err := engine.Up(cancelled, "bv-app"); !errors.Is(err, context.Canceled) {
+			t.Errorf("Up with cancelled context = %v", err)
+		}
+	})
+
+	t.Run("project names cannot escape the directory", func(t *testing.T) {
+		for _, project := range []string{"../x", "bv-../x", "other", ""} {
+			if err := engine.Write(project, nil); err == nil {
+				t.Errorf("Write(%q) succeeded", project)
+			}
+			if err := engine.Remove(ctx, project, "n"); err == nil {
+				t.Errorf("Remove(%q) succeeded", project)
+			}
+		}
+	})
+}
