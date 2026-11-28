@@ -1,0 +1,35 @@
+-- name: ListPreviews :many
+SELECT * FROM previews ORDER BY name;
+
+-- name: GetPreview :one
+SELECT * FROM previews WHERE name = ?;
+
+-- reset_requested is deliberately not updated here.
+-- name: UpsertPreview :exec
+INSERT INTO previews (
+    name, kind, ref, tag, commit_sha, pull_request, title, waiting, conflict,
+    status, message, web_port, image_id, deployed_commit, deployed_at_ms, reset_requested
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+)
+ON CONFLICT (name) DO UPDATE SET
+    kind            = excluded.kind,
+    ref             = excluded.ref,
+    tag             = excluded.tag,
+    commit_sha      = excluded.commit_sha,
+    pull_request    = excluded.pull_request,
+    title           = excluded.title,
+    waiting         = excluded.waiting,
+    conflict        = excluded.conflict,
+    status          = excluded.status,
+    message         = excluded.message,
+    web_port        = excluded.web_port,
+    image_id        = excluded.image_id,
+    deployed_commit = excluded.deployed_commit,
+    deployed_at_ms  = excluded.deployed_at_ms;
+
+-- name: SetResetRequested :execrows
+UPDATE previews SET reset_requested = ? WHERE name = ?;
+
+-- name: DeletePreview :exec
+DELETE FROM previews WHERE name = ?;

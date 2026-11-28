@@ -1,0 +1,180 @@
+// Package storage persists previews in SQLite.
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"path/filepath"
+	"time"
+
+	"github.com/pressly/goose/v3"
+	_ "modernc.org/sqlite" // registers the pure Go "sqlite" driver
+
+	"github.com/Neokil/branchverse/internal/preview"
+	"github.com/Neokil/branchverse/internal/preview/storage/db"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// Store implements preview.Repository.
+type Store struct {
+	conn    *sql.DB
+	queries *db.Queries
+}
+
+var _ preview.Repository = (*Store)(nil)
+
+// Open opens or creates the database at path and applies pending migrations.
+func Open(ctx context.Context, path string) (*Store, error) {
+	conn, err := connect(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := migrate(ctx, conn); err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	return &Store{conn: conn, queries: db.New(conn)}, nil
+}
+
+func connect(path string) (*sql.DB, error) {
+	dsn := url.URL{
+		Scheme:   "file",
+		Opaque:   (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath(),
+		RawQuery: "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)",
+	}
+	conn, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	// SQLite allows one writer; one connection avoids busy errors.
+	conn.SetMaxOpenConns(1)
+	return conn, nil
+}
+
+func migrate(ctx context.Context, conn *sql.DB) error {
+	files, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		return fmt.Errorf("load migrations: %w", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, files)
+	if err != nil {
+		return fmt.Errorf("prepare migrations: %w", err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		return fmt.Errorf("migrate database: %w", err)
+	}
+	return nil
+}
+
+// Backup writes a consistent copy of the database at source to destination,
+// which must not exist. It is safe while the server is running.
+func Backup(ctx context.Context, source, destination string) (err error) {
+	conn, err := connect(source)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", destination); err != nil {
+		return fmt.Errorf("back up database: %w", err)
+	}
+	return nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.conn.Close() }
+
+// Ping checks that the database can be used.
+func (s *Store) Ping(ctx context.Context) error { return s.conn.PingContext(ctx) }
+
+// List implements preview.Repository.
+func (s *Store) List(ctx context.Context) ([]preview.Preview, error) {
+	rows, err := s.queries.ListPreviews(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("query previews: %w", err)
+	}
+	result := make([]preview.Preview, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, fromRow(row))
+	}
+	return result, nil
+}
+
+// Get implements preview.Repository.
+func (s *Store) Get(ctx context.Context, name string) (preview.Preview, error) {
+	row, err := s.queries.GetPreview(ctx, name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return preview.Preview{}, preview.ErrNotFound
+	}
+	if err != nil {
+		return preview.Preview{}, fmt.Errorf("query preview: %w", err)
+	}
+	return fromRow(row), nil
+}
+
+// Save implements preview.Repository.
+func (s *Store) Save(ctx context.Context, p preview.Preview) error {
+	deployedAt := sql.NullInt64{}
+	if p.DeployedAt != nil {
+		deployedAt = sql.NullInt64{Int64: p.DeployedAt.UnixMilli(), Valid: true}
+	}
+	var reset int64
+	if p.ResetRequested {
+		reset = 1
+	}
+	err := s.queries.UpsertPreview(ctx, db.UpsertPreviewParams{
+		Name: p.Name, Kind: string(p.Kind), Ref: p.Ref, Tag: p.Tag, CommitSha: p.Commit,
+		PullRequest: int64(p.PullRequest), Title: p.Title, Waiting: p.Waiting, Conflict: p.Conflict,
+		Status: string(p.Status), Message: p.Message, WebPort: int64(p.WebPort), ImageID: p.ImageID,
+		DeployedCommit: p.DeployedCommit, DeployedAtMs: deployedAt, ResetRequested: reset,
+	})
+	if err != nil {
+		return fmt.Errorf("write preview: %w", err)
+	}
+	return nil
+}
+
+// SetResetRequested implements preview.Repository.
+func (s *Store) SetResetRequested(ctx context.Context, name string, requested bool) error {
+	var value int64
+	if requested {
+		value = 1
+	}
+	changed, err := s.queries.SetResetRequested(ctx, db.SetResetRequestedParams{ResetRequested: value, Name: name})
+	if err != nil {
+		return fmt.Errorf("write reset request: %w", err)
+	}
+	if changed == 0 {
+		return preview.ErrNotFound
+	}
+	return nil
+}
+
+// Delete implements preview.Repository.
+func (s *Store) Delete(ctx context.Context, name string) error {
+	if err := s.queries.DeletePreview(ctx, name); err != nil {
+		return fmt.Errorf("delete preview: %w", err)
+	}
+	return nil
+}
+
+func fromRow(row db.Preview) preview.Preview {
+	p := preview.Preview{
+		Target: preview.Target{
+			Name: row.Name, Kind: preview.Kind(row.Kind), Ref: row.Ref, Tag: row.Tag, Commit: row.CommitSha,
+			PullRequest: int(row.PullRequest), Title: row.Title, Waiting: row.Waiting, Conflict: row.Conflict,
+		},
+		Status: preview.Status(row.Status), Message: row.Message, WebPort: int(row.WebPort),
+		ImageID: row.ImageID, DeployedCommit: row.DeployedCommit, ResetRequested: row.ResetRequested != 0,
+	}
+	if row.DeployedAtMs.Valid {
+		deployedAt := time.UnixMilli(row.DeployedAtMs.Int64).UTC()
+		p.DeployedAt = &deployedAt
+	}
+	return p
+}

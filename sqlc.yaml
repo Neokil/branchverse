@@ -1,0 +1,9 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema: internal/preview/storage/migrations
+    queries: internal/preview/storage/queries
+    gen:
+      go:
+        package: db
+        out: internal/preview/storage/db

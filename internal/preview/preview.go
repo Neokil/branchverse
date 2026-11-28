@@ -1,0 +1,136 @@
+// Package preview holds the business rules of Branchverse: which previews
+// should exist and how they are brought into that state.
+package preview
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// Kind says where a preview comes from.
+type Kind string
+
+// The kinds of preview.
+const (
+	KindLatest      Kind = "latest"
+	KindEdge        Kind = "edge"
+	KindPullRequest Kind = "pull_request"
+)
+
+// Status is the lifecycle state of a preview.
+type Status string
+
+// The states of a preview.
+const (
+	StatusPending   Status = "pending"
+	StatusDeploying Status = "deploying"
+	StatusRunning   Status = "running"
+	StatusWaiting   Status = "waiting"
+	StatusFailed    Status = "failed"
+	StatusRemoving  Status = "removing"
+)
+
+var (
+	// ErrNotFound is returned for an unknown preview.
+	ErrNotFound = errors.New("preview not found")
+	// ErrRemoving is returned when an action targets a preview that is going away.
+	ErrRemoving = errors.New("preview is being removed")
+	// ErrFileNotFound is returned by a Source when a commit lacks a file.
+	ErrFileNotFound = errors.New("file not found")
+	// ErrImageNotFound is returned by an Engine when an image is not published.
+	ErrImageNotFound = errors.New("image not found")
+)
+
+// Target is the desired state of one preview.
+type Target struct {
+	// Name identifies the preview and is its subdomain.
+	Name string
+	Kind Kind
+	// Ref is the branch or git tag the Compose file is read from.
+	Ref string
+	// Tag is the image tag.
+	Tag    string
+	Commit string
+	// PullRequest and Title are only set for pull request previews.
+	PullRequest int
+	Title       string
+	// Waiting explains why there is nothing to deploy yet.
+	Waiting string
+	// Conflict explains why the preview must not be deployed.
+	Conflict string
+}
+
+// Preview is a target together with what has been done about it.
+type Preview struct {
+	Target
+
+	Status  Status
+	Message string
+	// WebPort is zero until the preview has been started successfully.
+	WebPort        int
+	ImageID        string
+	DeployedCommit string
+	DeployedAt     *time.Time
+	ResetRequested bool
+}
+
+// Revision is a git ref and the commit it points to.
+type Revision struct {
+	Ref    string
+	Commit string
+}
+
+// PullRequest is an open pull request.
+type PullRequest struct {
+	Number   int
+	Title    string
+	Branch   string
+	Commit   string
+	FromFork bool
+}
+
+// Snapshot is the state of the repository at one point in time.
+type Snapshot struct {
+	PullRequests []PullRequest
+	// Release is nil when no release has been published.
+	Release *Revision
+	Edge    Revision
+}
+
+// Source reads the repository that is being previewed.
+type Source interface {
+	// Snapshot must fail rather than return partial data, because previews
+	// missing from a snapshot are deleted together with their data.
+	Snapshot(ctx context.Context) (Snapshot, error)
+	// File returns ErrFileNotFound if the commit does not contain the path.
+	File(ctx context.Context, commit, path string) ([]byte, error)
+}
+
+// Engine runs preview stacks. A project is one isolated stack.
+type Engine interface {
+	// Write stores the model that later operations on the project use.
+	Write(project string, config []byte) error
+	// Pull returns ErrImageNotFound if an image has not been published.
+	Pull(ctx context.Context, project string, services []string) error
+	Up(ctx context.Context, project string) error
+	// Attach connects Branchverse to a network. It is idempotent.
+	Attach(ctx context.Context, network string) error
+	// Remove deletes containers, networks and volumes of the project.
+	Remove(ctx context.Context, project, network string) error
+	// ImageIDs returns a fingerprint of the images the project runs.
+	ImageIDs(ctx context.Context, project string) (string, error)
+	Logs(ctx context.Context, project string, tail int) (string, error)
+}
+
+// Repository persists previews.
+type Repository interface {
+	List(ctx context.Context) ([]Preview, error)
+	// Get returns ErrNotFound for an unknown name.
+	Get(ctx context.Context, name string) (Preview, error)
+	// Save creates or updates a preview. It never changes ResetRequested of an
+	// existing preview, so a request made during a deployment is not lost.
+	Save(ctx context.Context, p Preview) error
+	SetResetRequested(ctx context.Context, name string, requested bool) error
+	Delete(ctx context.Context, name string) error
+}
