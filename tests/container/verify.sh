@@ -81,8 +81,9 @@ change_repository() {
 push_app() {
   docker build -q --build-arg VERSION="$2" -t "localhost:5000/app:$1" "$root/tests/container/app" >/dev/null
   docker push -q "localhost:5000/app:$1" >/dev/null
-  # Only the registry may provide the image, as on a real server.
-  docker image rm "localhost:5000/app:$1" >/dev/null
+  # Only the registry may provide the image, as on a real server. Branchverse
+  # may already run it, so the tag has to be removed by force.
+  docker image rm --force "localhost:5000/app:$1" >/dev/null
 }
 resources() {
   docker "$1" ls -q --filter "label=com.docker.compose.project=bv-$2" | wc -l | tr -d ' '
