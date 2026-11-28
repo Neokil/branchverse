@@ -3,7 +3,7 @@ name: branchverse
 
 services:
   branchverse:
-    image: ${BRANCHVERSE_IMAGE:-ghcr.io/neokil/branchverse:latest}
+    image: ${BRANCHVERSE_IMAGE:-neokil/branchverse:latest}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

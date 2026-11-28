@@ -5,8 +5,8 @@
    as a pre-release.
 
 The `Release` workflow runs all CI jobs again and then publishes
-`ghcr.io/neokil/branchverse:<tag>` for amd64 and arm64 with SBOM and provenance.
-A release that is not a pre-release also moves `latest`.
+`<image>:<tag>` to Docker Hub for amd64 and arm64 with SBOM and provenance. A
+release that is not a pre-release also moves `latest`.
 
 - An existing version tag is never replaced; the workflow fails instead.
 - `latest` follows the most recently published stable release, also when that is
@@ -14,10 +14,16 @@ A release that is not a pre-release also moves `latest`.
 
 ## Repository settings
 
-Needed once, outside this repository's files:
+Needed once, outside this repository's files, under the settings of GitHub
+Actions:
 
-- After the first publication, set the visibility of the GHCR package, or give
-  the preview host credentials for it.
+| Kind | Name | Value |
+| --- | --- | --- |
+| Variable | `DOCKERHUB_IMAGENAME` | Docker Hub repository, `neokil/branchverse` |
+| Secret | `DOCKERHUB_USERNAME` | Docker Hub user that may push to it |
+| Secret | `DOCKERHUB_TOKEN` | Access token of that user with write access |
+
+- A private Docker Hub repository needs credentials on the preview host.
 - Recommended: protect `main` and require the CI checks, protect `v*` tags, and
   enable secret scanning and Dependabot alerts.
 
