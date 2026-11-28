@@ -1,21 +1,37 @@
-// Package config loads the settings of Branchverse from the environment.
+// Package config loads the settings of Branchverse from its configuration file.
 package config
 
 import (
+	"bytes"
+	_ "embed" // embeds the default configuration
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
+
+// FileName is the name of the configuration file next to the binary.
+const FileName = "config.yaml"
 
 const minPollInterval = time.Second
 
+// defaultFile is written when there is no configuration file. It is also the
+// only definition of the default values.
+//
+//go:embed default.yaml
+var defaultFile []byte
+
 // Config holds all settings. The documentation in docs/user/configuration.md
-// lists the matching variables.
+// lists the matching keys.
 type Config struct {
 	Repository    string
 	Domain        string
@@ -33,11 +49,27 @@ type Config struct {
 	Container string
 }
 
+// file is the layout of the configuration file.
+type file struct {
+	Repository      string `yaml:"repository"`
+	Domain          string `yaml:"domain"`
+	PublicScheme    string `yaml:"public_scheme"`
+	EdgeBranch      string `yaml:"edge_branch"`
+	ComposeFile     string `yaml:"compose_file"`
+	GitHubToken     string `yaml:"github_token"`
+	GitHubTokenFile string `yaml:"github_token_file"`
+	GitHubAPIURL    string `yaml:"github_api_url"`
+	PollInterval    string `yaml:"poll_interval"`
+	DeployTimeout   string `yaml:"deploy_timeout"`
+	ListenAddress   string `yaml:"listen_address"`
+	DataDir         string `yaml:"data_dir"`
+	Container       string `yaml:"container"`
+	DockerBinary    string `yaml:"docker_bin"`
+}
+
 // System provides access to the surroundings of the process.
 type System struct {
-	LookupEnv func(string) (string, bool)
-	ReadFile  func(string) ([]byte, error)
-	Hostname  func() (string, error)
+	Hostname func() (string, error)
 	// InDocker reports whether the process runs in a Docker container.
 	InDocker func() bool
 }
@@ -45,9 +77,7 @@ type System struct {
 // OS is the System of the running process.
 func OS() System {
 	return System{
-		LookupEnv: os.LookupEnv,
-		ReadFile:  os.ReadFile,
-		Hostname:  os.Hostname,
+		Hostname: os.Hostname,
 		InDocker: func() bool {
 			_, err := os.Stat("/.dockerenv")
 			return err == nil
@@ -55,75 +85,133 @@ func OS() System {
 	}
 }
 
+// Create writes the default configuration to path unless a file exists there.
+// It reports whether it wrote one.
+func Create(path string) (created bool, err error) {
+	if _, err := os.Stat(path); err == nil {
+		return false, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false, fmt.Errorf("check configuration file: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return false, fmt.Errorf("create configuration directory: %w", err)
+	}
+	// The file may receive a token, so only its owner can read it.
+	target, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // the operator chooses the path
+	if err != nil {
+		return false, fmt.Errorf("create configuration file: %w", err)
+	}
+	defer func() { err = errors.Join(err, target.Close()) }()
+	if _, err := target.Write(defaultFile); err != nil {
+		return false, fmt.Errorf("write configuration file: %w", err)
+	}
+	return true, nil
+}
+
 var (
 	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$`)
 	domainPattern     = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
-// Load reads and validates the configuration, reporting every problem at once.
-func Load(system System) (Config, error) {
-	var problems []error
-	get := func(name, fallback string) string {
-		if value, ok := system.LookupEnv(name); ok && strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
-		}
-		return fallback
+// Load reads and validates the configuration file at path, reporting every
+// invalid value at once. Keys that are missing keep their default value.
+// Relative paths in the file are relative to its directory.
+func Load(system System, path string) (Config, error) {
+	var raw file
+	if err := decode(defaultFile, &raw); err != nil {
+		return Config{}, fmt.Errorf("default configuration: %w", err)
 	}
-	duration := func(name string, fallback, minimum time.Duration) time.Duration {
-		raw := get(name, fallback.String())
-		value, err := time.ParseDuration(raw)
+	content, err := os.ReadFile(path) //nolint:gosec // the operator chooses the path
+	if err != nil {
+		return Config{}, fmt.Errorf("read configuration file: %w", err)
+	}
+	if err := decode(content, &raw); err != nil {
+		return Config{}, err
+	}
+	return raw.config(system, filepath.Dir(path))
+}
+
+// decode overwrites the fields that the content mentions. Unknown keys are
+// rejected, so that a typing mistake does not silently select a default.
+func decode(content []byte, into *file) error {
+	decoder := yaml.NewDecoder(bytes.NewReader(content))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(into); err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("parse configuration file: %w", err)
+	}
+	return nil
+}
+
+func (f file) config(system System, dir string) (Config, error) {
+	var problems []error
+	addf := func(format string, args ...any) { problems = append(problems, fmt.Errorf(format, args...)) }
+	duration := func(key, raw string, minimum time.Duration) time.Duration {
+		value, err := time.ParseDuration(strings.TrimSpace(raw))
 		if err != nil || value < minimum {
-			problems = append(problems, fmt.Errorf("%s must be a duration of at least %s, got %q", name, minimum, raw))
+			addf("%s must be a duration of at least %s, got %q", key, minimum, raw)
 		}
 		return value
 	}
+	resolve := func(path string) string {
+		if path == "" || filepath.IsAbs(path) || strings.HasPrefix(path, "/") {
+			return path
+		}
+		return filepath.Join(dir, path)
+	}
 
 	cfg := Config{
-		Repository:    get("BRANCHVERSE_REPOSITORY", ""),
-		Domain:        strings.ToLower(get("BRANCHVERSE_DOMAIN", "")),
-		GitHubAPIURL:  get("BRANCHVERSE_GITHUB_API_URL", "https://api.github.com"),
-		EdgeBranch:    get("BRANCHVERSE_EDGE_BRANCH", ""),
-		ComposeFile:   get("BRANCHVERSE_COMPOSE_FILE", "compose.preview.yml"),
-		PollInterval:  duration("BRANCHVERSE_POLL_INTERVAL", time.Minute, minPollInterval),
-		DeployTimeout: duration("BRANCHVERSE_DEPLOY_TIMEOUT", 10*time.Minute, time.Second),
-		ListenAddr:    get("BRANCHVERSE_LISTEN_ADDR", ":8080"),
-		DataDir:       get("BRANCHVERSE_DATA_DIR", "/data"),
-		PublicScheme:  get("BRANCHVERSE_PUBLIC_SCHEME", "https"),
-		DockerBinary:  get("BRANCHVERSE_DOCKER_BIN", "docker"),
+		Repository:    strings.TrimSpace(f.Repository),
+		Domain:        strings.ToLower(strings.TrimSpace(f.Domain)),
+		PublicScheme:  strings.TrimSpace(f.PublicScheme),
+		EdgeBranch:    strings.TrimSpace(f.EdgeBranch),
+		ComposeFile:   strings.TrimSpace(f.ComposeFile),
+		GitHubToken:   strings.TrimSpace(f.GitHubToken),
+		GitHubAPIURL:  strings.TrimSpace(f.GitHubAPIURL),
+		PollInterval:  duration("poll_interval", f.PollInterval, minPollInterval),
+		DeployTimeout: duration("deploy_timeout", f.DeployTimeout, time.Second),
+		ListenAddr:    strings.TrimSpace(f.ListenAddress),
+		DataDir:       resolve(strings.TrimSpace(f.DataDir)),
+		DockerBinary:  strings.TrimSpace(f.DockerBinary),
 	}
 
 	if !repositoryPattern.MatchString(cfg.Repository) {
-		problems = append(problems, fmt.Errorf("BRANCHVERSE_REPOSITORY must have the form owner/name, got %q", cfg.Repository))
+		addf("repository must have the form owner/name, got %q", cfg.Repository)
 	}
 	if !domainPattern.MatchString(cfg.Domain) {
-		problems = append(problems, fmt.Errorf("BRANCHVERSE_DOMAIN must be a host name without scheme or port, got %q", cfg.Domain))
+		addf("domain must be a host name without scheme or port, got %q", cfg.Domain)
 	}
 	if u, err := url.Parse(cfg.GitHubAPIURL); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
-		problems = append(problems, fmt.Errorf("BRANCHVERSE_GITHUB_API_URL must be an http(s) URL, got %q", cfg.GitHubAPIURL))
+		addf("github_api_url must be an http(s) URL, got %q", cfg.GitHubAPIURL)
 	}
 	if cfg.PublicScheme != "https" && cfg.PublicScheme != "http" {
-		problems = append(problems, fmt.Errorf("BRANCHVERSE_PUBLIC_SCHEME must be http or https, got %q", cfg.PublicScheme))
+		addf("public_scheme must be http or https, got %q", cfg.PublicScheme)
 	}
 	if _, _, err := net.SplitHostPort(cfg.ListenAddr); err != nil {
-		problems = append(problems, fmt.Errorf("BRANCHVERSE_LISTEN_ADDR is invalid: %w", err))
+		addf("listen_address is invalid: %w", err)
+	}
+	for key, value := range map[string]string{
+		"compose_file": cfg.ComposeFile, "data_dir": cfg.DataDir, "docker_bin": cfg.DockerBinary,
+	} {
+		if value == "" {
+			addf("%s must not be empty", key)
+		}
 	}
 
-	cfg.GitHubToken = get("BRANCHVERSE_GITHUB_TOKEN", "")
-	if file := get("BRANCHVERSE_GITHUB_TOKEN_FILE", ""); file != "" {
-		content, err := system.ReadFile(file)
+	if tokenFile := resolve(strings.TrimSpace(f.GitHubTokenFile)); tokenFile != "" {
+		content, err := os.ReadFile(tokenFile) //nolint:gosec // the operator chooses the path
 		switch {
 		case cfg.GitHubToken != "":
-			problems = append(problems, errors.New("set only one of BRANCHVERSE_GITHUB_TOKEN and BRANCHVERSE_GITHUB_TOKEN_FILE"))
+			addf("set only one of github_token and github_token_file")
 		case err != nil:
-			problems = append(problems, fmt.Errorf("BRANCHVERSE_GITHUB_TOKEN_FILE: %w", err))
+			addf("github_token_file: %w", err)
 		case strings.TrimSpace(string(content)) == "":
-			problems = append(problems, errors.New("BRANCHVERSE_GITHUB_TOKEN_FILE is empty"))
+			addf("github_token_file is empty")
 		default:
 			cfg.GitHubToken = strings.TrimSpace(string(content))
 		}
 	}
 
-	switch container := get("BRANCHVERSE_CONTAINER", ""); {
+	switch container := strings.TrimSpace(f.Container); {
 	case container == "none":
 	case container != "":
 		cfg.Container = container
@@ -131,7 +219,7 @@ func Load(system System) (Config, error) {
 		// Docker uses the container ID as the default host name.
 		hostname, err := system.Hostname()
 		if err != nil {
-			problems = append(problems, fmt.Errorf("determine container: %w", err))
+			addf("determine container: %w", err)
 		}
 		cfg.Container = hostname
 	}

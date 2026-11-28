@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,12 +17,10 @@ import (
 	"github.com/Neokil/branchverse/internal/config"
 )
 
-func system(env map[string]string) config.System {
+func system() config.System {
 	return config.System{
-		LookupEnv: func(name string) (string, bool) { value, ok := env[name]; return value, ok },
-		ReadFile:  func(string) ([]byte, error) { return nil, nil },
-		Hostname:  func() (string, error) { return "host", nil },
-		InDocker:  func() bool { return false },
+		Hostname: func() (string, error) { return "host", nil },
+		InDocker: func() bool { return false },
 	}
 }
 
@@ -37,68 +37,98 @@ func freeAddress(t *testing.T) string {
 	return address
 }
 
-func TestServeHealthcheckBackupAndShutdown(t *testing.T) {
+func healthy(address string) bool {
+	response, err := http.Get("http://" + address + "/healthz")
+	if err != nil {
+		return false
+	}
+	return response.Body.Close() == nil && response.StatusCode == http.StatusOK
+}
+
+func TestServeAndShutdown(t *testing.T) {
 	githubAPI := httptest.NewServer(http.NotFoundHandler())
 	defer githubAPI.Close()
 	dir := t.TempDir()
-	env := system(map[string]string{
-		"BRANCHVERSE_REPOSITORY":     "acme/app",
-		"BRANCHVERSE_DOMAIN":         "localhost",
-		"BRANCHVERSE_DATA_DIR":       dir,
-		"BRANCHVERSE_LISTEN_ADDR":    freeAddress(t),
-		"BRANCHVERSE_GITHUB_API_URL": githubAPI.URL,
-	})
+	address := freeAddress(t)
+	path := filepath.Join(dir, "branchverse.yaml")
+	content := fmt.Sprintf("repository: acme/app\ndomain: localhost\ndata_dir: data\n"+
+		"listen_address: %q\ngithub_api_url: %q\n", address, githubAPI.URL)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, nil, env, io.Discard) }()
+	go func() { done <- run(ctx, []string{"--config", path}, system(), io.Discard) }()
 
 	deadline := time.Now().Add(10 * time.Second)
-	for run(ctx, []string{"healthcheck"}, env, io.Discard) != nil {
+	for !healthy(address) {
 		if time.Now().After(deadline) {
 			t.Fatal("server did not become healthy")
 		}
 		time.Sleep(20 * time.Millisecond)
-	}
-	destination := filepath.Join(dir, "backup.db")
-	if err := run(ctx, []string{"backup", destination}, env, io.Discard); err != nil {
-		t.Errorf("backup: %v", err)
 	}
 
 	cancel()
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Errorf("serve returned %v", err)
+			t.Errorf("run returned %v", err)
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("server did not shut down")
 	}
-	if err := run(context.Background(), []string{"healthcheck"}, env, io.Discard); err == nil {
-		t.Error("healthcheck succeeded without a server")
+	if healthy(address) {
+		t.Error("the server still answers")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "data", databaseFile)); err != nil {
+		t.Errorf("database: %v", err)
 	}
 }
 
-func TestCommands(t *testing.T) {
+func TestMissingConfigurationIsCreated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	var out bytes.Buffer
+	err := run(context.Background(), []string{"-config=" + path}, system(), &out)
+	if err == nil || !strings.Contains(err.Error(), "invalid configuration in "+path) {
+		t.Errorf("run = %v", err)
+	}
+	if !strings.Contains(out.String(), "created a configuration file") {
+		t.Errorf("output = %q", out.String())
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Error(err)
+	}
+}
+
+// The test binary stands in for the real one.
+func TestDefaultConfigurationIsNextToTheBinary(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(filepath.Dir(executable), config.FileName)
+	t.Cleanup(func() { _ = os.Remove(path) })
+
+	err = run(context.Background(), nil, system(), io.Discard)
+	if err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("run = %v, want a problem with %s", err, path)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestArguments(t *testing.T) {
 	ctx := context.Background()
 	var out bytes.Buffer
-	if err := run(ctx, []string{"version"}, system(nil), &out); err != nil || strings.TrimSpace(out.String()) != "dev" {
-		t.Errorf("version = %q, %v", out.String(), err)
+	if err := run(ctx, []string{"--help"}, system(), &out); err != nil || !strings.Contains(out.String(), "config") {
+		t.Errorf("help = %q, %v", out.String(), err)
 	}
-	for _, tc := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"bogus"}, "unknown command"},
-		{[]string{"backup"}, "unknown command"},
-		{[]string{"serve"}, "invalid configuration"},
-		{[]string{"version", "extra"}, "unknown command"},
-		{[]string{"backup", "x"}, "find database"},
-	} {
-		err := run(ctx, tc.args, system(map[string]string{"BRANCHVERSE_DATA_DIR": t.TempDir()}), io.Discard)
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("run(%v) = %v, want %q", tc.args, err, tc.want)
+	for _, args := range [][]string{{"serve"}, {"version"}, {"--verbose"}, {"--config"}} {
+		if err := run(ctx, args, system(), io.Discard); err == nil {
+			t.Errorf("run(%v) succeeded", args)
 		}
 	}
 }

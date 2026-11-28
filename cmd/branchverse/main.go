@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -32,14 +33,6 @@ var version = "dev"
 const (
 	databaseFile    = "branchverse.db"
 	shutdownTimeout = 8 * time.Second
-	usage           = `Usage: branchverse [command]
-
-Commands:
-  serve                 run the server (default)
-  healthcheck           check the running server
-  backup <destination>  copy the database to a new file
-  version               print the version
-`
 )
 
 func main() {
@@ -52,31 +45,41 @@ func main() {
 	}
 }
 
+// run starts the server with the configuration file named by the arguments.
 func run(ctx context.Context, args []string, system config.System, stdout io.Writer) error {
-	command := "serve"
-	if len(args) > 0 {
-		command = args[0]
+	flags := flag.NewFlagSet("branchverse", flag.ContinueOnError)
+	flags.SetOutput(stdout)
+	path := flags.String("config", "",
+		"configuration `file`; created if missing (default "+config.FileName+" next to the binary)")
+	switch err := flags.Parse(args); {
+	case errors.Is(err, flag.ErrHelp):
+		return nil
+	case err != nil:
+		return fmt.Errorf("read arguments: %w", err)
+	case flags.NArg() > 0:
+		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
-	switch {
-	case command == "serve" && len(args) <= 1:
-		cfg, err := config.Load(system)
+	if *path == "" {
+		executable, err := os.Executable()
 		if err != nil {
-			return fmt.Errorf("invalid configuration:\n%w", err)
+			return fmt.Errorf("locate the binary: %w", err)
 		}
-		return serve(ctx, cfg, slog.New(slog.NewJSONHandler(stdout, nil)))
-	case command == "healthcheck" && len(args) == 1:
-		return healthcheck(ctx, system)
-	case command == "backup" && len(args) == 2:
-		return backup(ctx, system, args[1])
-	case command == "version" && len(args) == 1:
-		_, err := fmt.Fprintln(stdout, version)
-		return err
-	default:
-		if _, err := io.WriteString(stdout, usage); err != nil {
-			return fmt.Errorf("print usage: %w", err)
-		}
-		return errors.New("unknown command")
+		*path = filepath.Join(filepath.Dir(executable), config.FileName)
 	}
+
+	logger := slog.New(slog.NewJSONHandler(stdout, nil))
+	created, err := config.Create(*path)
+	if err != nil {
+		return err
+	}
+	if created {
+		logger.Info("created a configuration file with default values", "path", *path)
+	}
+	cfg, err := config.Load(system, *path)
+	if err != nil {
+		return fmt.Errorf("invalid configuration in %s:\n%w", *path, err)
+	}
+	return serve(ctx, cfg, logger)
 }
 
 func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err error) {
@@ -176,47 +179,4 @@ func restrict(ctx context.Context, listener net.Listener, engine *docker.Engine,
 		return nil, errors.Join(fmt.Errorf("read own networks: %w", err), listener.Close())
 	}
 	return gateway.Restrict(listener, addresses, logger), nil
-}
-
-func healthcheck(ctx context.Context, system config.System) error {
-	address := ":8080"
-	if value, ok := system.LookupEnv("BRANCHVERSE_LISTEN_ADDR"); ok && value != "" {
-		address = value
-	}
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return fmt.Errorf("listen address: %w", err)
-	}
-	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
-		host = "127.0.0.1"
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+"/healthz", nil)
-	if err != nil {
-		return fmt.Errorf("build request: %w", err)
-	}
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return fmt.Errorf("server is not reachable: %w", err)
-	}
-	if err := response.Body.Close(); err != nil {
-		return fmt.Errorf("close response: %w", err)
-	}
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("server reports %s", response.Status)
-	}
-	return nil
-}
-
-func backup(ctx context.Context, system config.System, destination string) error {
-	dataDir := "/data"
-	if value, ok := system.LookupEnv("BRANCHVERSE_DATA_DIR"); ok && value != "" {
-		dataDir = value
-	}
-	source := filepath.Join(dataDir, databaseFile)
-	if _, err := os.Stat(source); err != nil {
-		return fmt.Errorf("find database: %w", err)
-	}
-	return storage.Backup(ctx, source, destination)
 }

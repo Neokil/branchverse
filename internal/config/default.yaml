@@ -1,0 +1,47 @@
+# Branchverse configuration. Restart Branchverse after changing it.
+# Reference: https://github.com/Neokil/branchverse/blob/main/docs/user/configuration.md
+
+# Required: the repository whose pull requests are previewed, as owner/name.
+# Changing it removes all previews and their data.
+repository: ""
+
+# Required: host name of the overview page, without scheme or port. Previews use
+# <name>.<domain>.
+domain: ""
+
+# Scheme of the public addresses: https or http.
+public_scheme: https
+
+# Branch behind "edge". Empty selects the default branch of the repository.
+edge_branch: ""
+
+# Path of the Compose file in the repository.
+compose_file: compose.preview.yml
+
+# GitHub token with read access to contents and pull requests. Set either the
+# token or a file that contains it. Relative paths start at the directory of
+# this file.
+github_token: ""
+github_token_file: ""
+
+# For GitHub Enterprise: https://host/api/v3
+github_api_url: https://api.github.com
+
+# How often the repository and the registry are checked.
+poll_interval: 60s
+
+# Limit for deploying or removing one preview.
+deploy_timeout: 10m
+
+# Address of the HTTP server.
+listen_address: ":8080"
+
+# Directory of the database and the rendered Compose files. It must persist.
+data_dir: /data
+
+# Container Branchverse runs in. Empty detects it; "none" if it does not run in
+# a container.
+container: ""
+
+# Docker CLI to use.
+docker_bin: docker

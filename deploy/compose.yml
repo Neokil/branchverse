@@ -10,12 +10,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     # Group that owns the Docker socket: stat -c %g /var/run/docker.sock
     group_add: ["${DOCKER_GID:?set DOCKER_GID in .env}"]
-    environment:
-      BRANCHVERSE_REPOSITORY: ${BRANCHVERSE_REPOSITORY:?set BRANCHVERSE_REPOSITORY in .env}
-      BRANCHVERSE_DOMAIN: ${BRANCHVERSE_DOMAIN:?set BRANCHVERSE_DOMAIN in .env}
-      BRANCHVERSE_EDGE_BRANCH: ${BRANCHVERSE_EDGE_BRANCH:-}
-      BRANCHVERSE_POLL_INTERVAL: ${BRANCHVERSE_POLL_INTERVAL:-60s}
-      BRANCHVERSE_GITHUB_TOKEN_FILE: /run/secrets/github_token
+    command: ["--config", "/config/config.yaml"]
     # Your reverse proxy connects here. Previews cannot use a port that is
     # published on the loopback address.
     ports: ["${BRANCHVERSE_BIND:-127.0.0.1:8080}:8080"]
@@ -24,20 +19,16 @@ services:
         # Keeps the published port on this network when Branchverse joins the
         # networks of previews. Needs Docker 28 and Compose 2.33.1.
         gw_priority: 1
-    secrets: [github_token]
     volumes:
+      # config.yaml, created on the first start, and docker/config.json with
+      # credentials for private images. User 65532 must be able to write here.
+      - ./config:/config
       - data:/data
       # Control of the Docker socket equals root access to this host.
       - /var/run/docker.sock:/var/run/docker.sock
-      # Registry credentials (config.json) for private images.
-      - ./docker-config:/config/docker:ro
     tmpfs: [/tmp]
     pids_limit: 256
     stop_grace_period: 30s
 
 volumes:
   data:
-
-secrets:
-  github_token:
-    file: ./secrets/github_token

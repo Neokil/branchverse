@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -89,36 +90,34 @@ func TestSaveKeepsResetRequest(t *testing.T) {
 	}
 }
 
-func TestDataSurvivesReopenAndRestoreFromBackup(t *testing.T) {
+func TestDataSurvivesReopenAndRestoreFromACopy(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "live.db")
-	backup := filepath.Join(dir, "backup.db")
 
 	store := open(t, path)
 	want := sample()
 	if err := store.Save(ctx, want); err != nil {
 		t.Fatal(err)
 	}
-	// Backup works while the database is in use.
-	if err := storage.Backup(ctx, path, backup); err != nil {
-		t.Fatalf("Backup: %v", err)
-	}
-	if err := storage.Backup(ctx, path, backup); err == nil {
-		t.Error("Backup overwrote an existing file")
-	}
-	if err := store.Delete(ctx, want.Name); err != nil {
-		t.Fatal(err)
-	}
+	// A backup is a copy of the data directory made while the server is stopped.
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restoredPath := filepath.Join(dir, "restored.db")
+	if err := os.WriteFile(restoredPath, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
-	// Restoring is opening the backup in place of the database. Opening runs
-	// the migrations again, which must leave existing data alone.
-	restored := open(t, backup)
-	got, err := restored.Get(ctx, want.Name)
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("restored = %+v, %v; want %+v", got, err, want)
+	// Opening runs the migrations again, which must leave existing data alone.
+	for _, database := range []string{path, restoredPath} {
+		got, err := open(t, database).Get(ctx, want.Name)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s = %+v, %v; want %+v", database, got, err, want)
+		}
 	}
 }

@@ -4,6 +4,21 @@ import { defineConfig, devices } from '@playwright/test';
 
 import { appPort, appUrl, githubPort, githubUrl, paths } from './e2e/fixtures/environment';
 
+/** The configuration file of the server under test. */
+const settings = Buffer.from(
+  JSON.stringify({
+    repository: 'acme/app',
+    domain: 'localhost',
+    public_scheme: 'http',
+    listen_address: `127.0.0.1:${appPort}`,
+    data_dir: paths.data,
+    github_api_url: githubUrl,
+    docker_bin: paths.fakeDocker,
+    container: 'none',
+    poll_interval: '1s',
+  }),
+).toString('base64');
+
 export default defineConfig({
   testDir: 'e2e',
   // The tests share one server and change its repository.
@@ -23,19 +38,8 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: `node e2e/fixtures/start-server.mjs "${paths.server}" "${paths.data}" "${paths.dockerCalls}"`,
+      command: `node e2e/fixtures/start-server.mjs "${paths.server}" "${paths.data}" "${paths.dockerCalls}" ${settings}`,
       url: `${appUrl}/healthz`,
-      env: {
-        BRANCHVERSE_REPOSITORY: 'acme/app',
-        BRANCHVERSE_DOMAIN: 'localhost',
-        BRANCHVERSE_PUBLIC_SCHEME: 'http',
-        BRANCHVERSE_LISTEN_ADDR: `127.0.0.1:${appPort}`,
-        BRANCHVERSE_DATA_DIR: paths.data,
-        BRANCHVERSE_GITHUB_API_URL: githubUrl,
-        BRANCHVERSE_DOCKER_BIN: paths.fakeDocker,
-        BRANCHVERSE_CONTAINER: 'none',
-        BRANCHVERSE_POLL_INTERVAL: '1s',
-      },
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
     },

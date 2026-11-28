@@ -87,4 +87,4 @@ container-test: image
 	IMAGE=$(IMAGE) bash tests/container/verify.sh
 
 run: build
-	./bin/branchverse$(EXE) serve
+	./bin/branchverse$(EXE)

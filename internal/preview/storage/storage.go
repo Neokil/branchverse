@@ -32,17 +32,6 @@ var _ preview.Repository = (*Store)(nil)
 
 // Open opens or creates the database at path and applies pending migrations.
 func Open(ctx context.Context, path string) (*Store, error) {
-	conn, err := connect(path)
-	if err != nil {
-		return nil, err
-	}
-	if err := migrate(ctx, conn); err != nil {
-		return nil, errors.Join(err, conn.Close())
-	}
-	return &Store{conn: conn, queries: db.New(conn)}, nil
-}
-
-func connect(path string) (*sql.DB, error) {
 	dsn := url.URL{
 		Scheme:   "file",
 		Opaque:   (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath(),
@@ -54,7 +43,10 @@ func connect(path string) (*sql.DB, error) {
 	}
 	// SQLite allows one writer; one connection avoids busy errors.
 	conn.SetMaxOpenConns(1)
-	return conn, nil
+	if err := migrate(ctx, conn); err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	return &Store{conn: conn, queries: db.New(conn)}, nil
 }
 
 func migrate(ctx context.Context, conn *sql.DB) error {
@@ -68,20 +60,6 @@ func migrate(ctx context.Context, conn *sql.DB) error {
 	}
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("migrate database: %w", err)
-	}
-	return nil
-}
-
-// Backup writes a consistent copy of the database at source to destination,
-// which must not exist. It is safe while the server is running.
-func Backup(ctx context.Context, source, destination string) (err error) {
-	conn, err := connect(source)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, conn.Close()) }()
-	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", destination); err != nil {
-		return fmt.Errorf("back up database: %w", err)
 	}
 	return nil
 }

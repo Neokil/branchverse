@@ -32,12 +32,9 @@ COPY LICENSE THIRD_PARTY_NOTICES.md /licenses/
 
 ENV PATH=/usr/local/bin \
     HOME=/tmp \
-    DOCKER_CONFIG=/config/docker \
-    BRANCHVERSE_DATA_DIR=/data
+    DOCKER_CONFIG=/config/docker
 USER 65532:65532
 WORKDIR /data
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --start-interval=1s \
-    CMD ["/usr/local/bin/branchverse", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/branchverse"]
-CMD ["serve"]
+CMD ["--config", "/config/config.yaml"]

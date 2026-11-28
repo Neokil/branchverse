@@ -47,7 +47,7 @@ func TestEngine(t *testing.T) {
 	dir := t.TempDir()
 	engine := docker.New(binary, dir, "self")
 	ctx := context.Background()
-	t.Setenv("BRANCHVERSE_GITHUB_TOKEN", "secret")
+	t.Setenv("GITHUB_TOKEN", "secret")
 
 	if err := engine.Write("bv-app", []byte(`{"services":{}}`)); err != nil {
 		t.Fatalf("Write: %v", err)
@@ -84,7 +84,7 @@ func TestEngine(t *testing.T) {
 			if !strings.HasPrefix(recorded[i], want) {
 				t.Errorf("call %d = %q, want prefix %q", i, recorded[i], want)
 			}
-			if strings.Contains(recorded[i], "BRANCHVERSE") {
+			if strings.Contains(recorded[i], "GITHUB_TOKEN") {
 				t.Errorf("secrets leaked into the Docker environment: %q", recorded[i])
 			}
 		}

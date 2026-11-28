@@ -12,5 +12,7 @@ node_modules/
 # Local configuration and data
 .env
 !.env.example
+/config.yaml
+/config/
 /data/
 /tmp/

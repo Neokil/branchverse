@@ -1,7 +1,8 @@
 package config_test
 
 import (
-	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -9,38 +10,80 @@ import (
 	"github.com/Neokil/branchverse/internal/config"
 )
 
-func system(env map[string]string, inDocker bool) config.System {
+func system(inDocker bool) config.System {
 	return config.System{
-		LookupEnv: func(name string) (string, bool) { value, ok := env[name]; return value, ok },
-		ReadFile: func(path string) ([]byte, error) {
-			switch path {
-			case "/token":
-				return []byte("from-file\n"), nil
-			case "/empty":
-				return []byte("\n"), nil
-			}
-			return nil, errors.New("no such file")
-		},
 		Hostname: func() (string, error) { return "abc123", nil },
 		InDocker: func() bool { return inDocker },
 	}
 }
 
-func required(extra map[string]string) map[string]string {
-	env := map[string]string{"BRANCHVERSE_REPOSITORY": "acme/app", "BRANCHVERSE_DOMAIN": "Preview.Example.com"}
-	for key, value := range extra {
-		env[key] = value
+// write creates a configuration file with the required keys and the given
+// lines, which may repeat one of them to replace it.
+func write(t *testing.T, lines ...string) string {
+	t.Helper()
+	keys := map[string]bool{}
+	for _, line := range lines {
+		key, _, _ := strings.Cut(line, ":")
+		keys[key] = true
 	}
-	return env
+	for _, required := range []string{"repository: acme/app", "domain: Preview.Example.com"} {
+		if key, _, _ := strings.Cut(required, ":"); !keys[key] {
+			lines = append(lines, required)
+		}
+	}
+	path := filepath.Join(t.TempDir(), config.FileName)
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestCreateWritesDefaultsOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new", "branchverse.yaml")
+	created, err := config.Create(path)
+	if err != nil || !created {
+		t.Fatalf("Create = %v, %v", created, err)
+	}
+
+	// The new file lists the keys and only lacks the required values.
+	_, err = config.Load(system(false), path)
+	if err == nil {
+		t.Fatal("an empty configuration was accepted")
+	}
+	problems := strings.Split(err.Error(), "\n")
+	if len(problems) != 2 || !strings.Contains(err.Error(), "repository") || !strings.Contains(err.Error(), "domain") {
+		t.Errorf("problems = %q", problems)
+	}
+
+	if err := os.WriteFile(path, []byte("repository: acme/app\ndomain: x.test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if created, err := config.Create(path); err != nil || created {
+		t.Fatalf("second Create = %v, %v", created, err)
+	}
+	if _, err := config.Load(system(false), path); err != nil {
+		t.Errorf("the existing file was replaced: %v", err)
+	}
+}
+
+func TestCreateReportsAnUnusablePath(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if created, err := config.Create(filepath.Join(blocker, "config.yaml")); err == nil || created {
+		t.Errorf("Create = %v, %v", created, err)
+	}
 }
 
 func TestDefaults(t *testing.T) {
-	cfg, err := config.Load(system(required(nil), false))
+	cfg, err := config.Load(system(false), write(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Domain != "preview.example.com" || cfg.PollInterval != time.Minute || cfg.ComposeFile != "compose.preview.yml" ||
-		cfg.PublicScheme != "https" || cfg.ListenAddr != ":8080" || cfg.Container != "" || cfg.GitHubToken != "" {
+	if cfg.Domain != "preview.example.com" || cfg.PollInterval != time.Minute || cfg.DeployTimeout != 10*time.Minute ||
+		cfg.ComposeFile != "compose.preview.yml" || cfg.PublicScheme != "https" || cfg.ListenAddr != ":8080" ||
+		cfg.DataDir != "/data" || cfg.DockerBinary != "docker" || cfg.Container != "" || cfg.GitHubToken != "" {
 		t.Errorf("config = %+v", cfg)
 	}
 	if got := cfg.GitHubWebURL(); got != "https://github.com/acme/app" {
@@ -49,21 +92,24 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestContainerDetection(t *testing.T) {
-	for value, want := range map[string]string{"": "abc123", "none": "", "named": "named"} {
-		cfg, err := config.Load(system(required(map[string]string{"BRANCHVERSE_CONTAINER": value}), true))
+	for value, want := range map[string]string{`""`: "abc123", "none": "", "named": "named"} {
+		cfg, err := config.Load(system(true), write(t, "container: "+value))
 		if err != nil || cfg.Container != want {
-			t.Errorf("container %q = %q, %v; want %q", value, cfg.Container, err, want)
+			t.Errorf("container %s = %q, %v; want %q", value, cfg.Container, err, want)
 		}
 	}
 }
 
-func TestTokenFileAndEnterprise(t *testing.T) {
-	cfg, err := config.Load(system(required(map[string]string{
-		"BRANCHVERSE_GITHUB_TOKEN_FILE": "/token",
-		"BRANCHVERSE_GITHUB_API_URL":    "https://git.example.com/api/v3/",
-	}), false))
-	if err != nil || cfg.GitHubToken != "from-file" {
-		t.Fatalf("token = %q, %v", cfg.GitHubToken, err)
+func TestPathsAreRelativeToTheFile(t *testing.T) {
+	path := write(t, "github_token_file: token", "data_dir: data",
+		"github_api_url: https://git.example.com/api/v3/")
+	dir := filepath.Dir(path)
+	if err := os.WriteFile(filepath.Join(dir, "token"), []byte("from-file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(system(false), path)
+	if err != nil || cfg.GitHubToken != "from-file" || cfg.DataDir != filepath.Join(dir, "data") {
+		t.Fatalf("config = %+v, %v", cfg, err)
 	}
 	if got := cfg.GitHubWebURL(); got != "https://git.example.com/acme/app" {
 		t.Errorf("web URL = %q", got)
@@ -71,31 +117,41 @@ func TestTokenFileAndEnterprise(t *testing.T) {
 }
 
 func TestInvalidValues(t *testing.T) {
+	empty := filepath.Join(t.TempDir(), "empty")
+	if err := os.WriteFile(empty, []byte("\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tokenFile := "github_token_file: '" + empty + "'"
 	cases := []struct {
-		env  map[string]string
-		want string
+		lines []string
+		want  string
 	}{
-		{map[string]string{"BRANCHVERSE_REPOSITORY": "acme"}, "owner/name"},
-		{map[string]string{"BRANCHVERSE_REPOSITORY": "../app"}, "owner/name"},
-		{map[string]string{"BRANCHVERSE_DOMAIN": "https://example.com"}, "BRANCHVERSE_DOMAIN"},
-		{map[string]string{"BRANCHVERSE_DOMAIN": "example.com:8080"}, "BRANCHVERSE_DOMAIN"},
-		{map[string]string{"BRANCHVERSE_POLL_INTERVAL": "10ms"}, "BRANCHVERSE_POLL_INTERVAL"},
-		{map[string]string{"BRANCHVERSE_DEPLOY_TIMEOUT": "soon"}, "BRANCHVERSE_DEPLOY_TIMEOUT"},
-		{map[string]string{"BRANCHVERSE_PUBLIC_SCHEME": "ftp"}, "BRANCHVERSE_PUBLIC_SCHEME"},
-		{map[string]string{"BRANCHVERSE_LISTEN_ADDR": "8080"}, "BRANCHVERSE_LISTEN_ADDR"},
-		{map[string]string{"BRANCHVERSE_GITHUB_API_URL": "api.github.com"}, "BRANCHVERSE_GITHUB_API_URL"},
-		{map[string]string{"BRANCHVERSE_GITHUB_TOKEN_FILE": "/missing"}, "no such file"},
-		{map[string]string{"BRANCHVERSE_GITHUB_TOKEN_FILE": "/empty"}, "is empty"},
-		{map[string]string{"BRANCHVERSE_GITHUB_TOKEN_FILE": "/token", "BRANCHVERSE_GITHUB_TOKEN": "x"}, "only one"},
+		{[]string{"repository: acme"}, "owner/name"},
+		{[]string{"repository: ../app"}, "owner/name"},
+		{[]string{"domain: https://example.com"}, "domain must"},
+		{[]string{"domain: example.com:8080"}, "domain must"},
+		{[]string{"poll_interval: 10ms"}, "poll_interval"},
+		{[]string{"deploy_timeout: soon"}, "deploy_timeout"},
+		{[]string{"public_scheme: ftp"}, "public_scheme"},
+		{[]string{`listen_address: "8080"`}, "listen_address"},
+		{[]string{"github_api_url: api.github.com"}, "github_api_url"},
+		{[]string{`compose_file: ""`}, "compose_file must not be empty"},
+		{[]string{`data_dir: ""`}, "data_dir must not be empty"},
+		{[]string{`docker_bin: ""`}, "docker_bin must not be empty"},
+		{[]string{"github_token_file: missing"}, "github_token_file"},
+		{[]string{tokenFile}, "is empty"},
+		{[]string{tokenFile, "github_token: x"}, "only one"},
+		{[]string{"pol_interval: 1m"}, "pol_interval"},
+		{[]string{"domain: [a, b]"}, "parse configuration file"},
+		{[]string{"- not a mapping"}, "parse configuration file"},
 	}
 	for _, tc := range cases {
-		_, err := config.Load(system(required(tc.env), false))
+		_, err := config.Load(system(false), write(t, tc.lines...))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%v: error = %v, want %q", tc.env, err, tc.want)
+			t.Errorf("%v: error = %v, want %q", tc.lines, err, tc.want)
 		}
 	}
-	_, err := config.Load(system(nil, false))
-	if err == nil || !strings.Contains(err.Error(), "REPOSITORY") || !strings.Contains(err.Error(), "DOMAIN") {
-		t.Errorf("all problems must be reported: %v", err)
+	if _, err := config.Load(system(false), filepath.Join(t.TempDir(), "none.yaml")); err == nil {
+		t.Error("a missing file was accepted")
 	}
 }
