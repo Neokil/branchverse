@@ -1,0 +1,16 @@
+# Build output
+/bin/
+/internal/webui/dist/*
+!/internal/webui/dist/.gitkeep
+
+# Frontend
+node_modules/
+/web/coverage/
+/web/test-results/
+/web/playwright-report/
+
+# Local configuration and data
+.env
+!.env.example
+/data/
+/tmp/
