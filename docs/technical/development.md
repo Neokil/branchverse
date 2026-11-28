@@ -21,6 +21,7 @@ and takes several minutes.
 | `make test` / `make test-race` | Go and frontend tests; the race detector needs a C compiler. |
 | `make e2e` | Builds, installs Chromium and runs Playwright. |
 | `make build` | Frontend and binary in `bin/`. |
+| `make run` | Builds and starts with `bin/config.yaml`. |
 | `make image` | Production image. |
 | `make container-test` | Verifies the image; Linux only, see the script header. |
 
@@ -29,22 +30,33 @@ On Linux, `make e2e` may need the browser's system libraries once:
 
 ## Run locally
 
-Browsers resolve `*.localhost` to your machine:
+Browsers resolve `*.localhost` to your machine. Create a configuration file in the
+repository root, which git ignores:
 
 ```sh
 make build
-BRANCHVERSE_REPOSITORY=owner/name BRANCHVERSE_DOMAIN=localhost \
-BRANCHVERSE_PUBLIC_SCHEME=http BRANCHVERSE_DATA_DIR=./data \
-BRANCHVERSE_LISTEN_ADDR=127.0.0.1:8080 BRANCHVERSE_GITHUB_TOKEN=... \
-./bin/branchverse
+./bin/branchverse --config config.yaml   # creates the file and stops
 ```
 
-Outside a container, Branchverse starts stacks but cannot route to them, because
-it is not on their networks. For frontend work, run `npm --prefix web run dev`
-next to the server; it proxies the API.
+Set at least:
 
-To work without Docker or GitHub, use the fakes of the browser tests:
-`tests/fakegithub/server.mjs` and `tests/fakedocker`.
+```yaml
+repository: owner/name
+image: owner/image
+domain: localhost
+public_scheme: http
+listen_address: "127.0.0.1:8080"
+data_dir: data
+github_token: github_pat_...
+```
+
+and run the same command again. Outside a container, Branchverse starts stacks but
+cannot route to them, because it is not on their networks. For frontend work, run
+`npm --prefix web run dev` next to the server; it proxies the API.
+
+To work without Docker or GitHub, use the fakes of the browser tests: run
+`tests/fakegithub/server.mjs`, set `github_api_url` to it and `docker_bin` to a
+build of `tests/fakedocker`.
 
 ## Tests
 

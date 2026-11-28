@@ -53,7 +53,7 @@ function errorMessage(body: unknown, status: number): string {
 }
 
 function required<T>(data: T | undefined): T {
-  // An expired Cloudflare Access session answers with a page instead of data.
+  // A proxy with an expired sign-in may answer with a page instead of data.
   if (typeof data !== 'object' || data === null) {
     throw new ApiError('The answer was not understood. Reload the page to sign in again.');
   }

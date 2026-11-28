@@ -13,6 +13,11 @@ Open questions go to [questions.md](questions.md); do not guess.
   keys only. Every new key needs a test showing why it cannot reach the host.
 - `internal/docker` must not pass the process environment to Docker.
 - The frontend calls the API through `web/src/api` only.
+- Paths below `/api/hooks/` may be reachable without access control. Every
+  handler there must check the API key; nothing else belongs below that prefix.
+- Operations on a preview go through `Service.apply` or `Service.retire`, which
+  hold its lock.
+- `internal/config/default.yaml` is the only definition of default settings.
 
 ## Generated files
 

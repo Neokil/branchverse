@@ -11,21 +11,23 @@ and fewer than about ten open pull requests.
 ## Non-goals
 
 - Building images. CI does that.
-- Authentication and user management. Cloudflare Access protects the domain.
+- TLS, authentication and user management. A reverse proxy in front provides
+  them.
 - Previews for pull requests from forks.
 - Several repositories per installation (run one installation per repository,
   on separate hosts).
+- Passing secrets of the server to previews.
 - Production hosting, scaling or high availability.
-- Sleeping idle previews or scheduling across hosts.
+- Sleeping idle previews, limiting their resources or scheduling across hosts.
 - Backing up the data inside previews.
 
 ## Acceptance criteria
 
 | # | Criterion | Verified by |
 | --- | --- | --- |
-| 1 | `latest` and `edge` always exist; without a release, `latest` says so. | Go tests |
+| 1 | The configured persistent previews always exist, by default `latest` and `edge`; without a release or branch, the preview says so. | Go, browser, container |
 | 2 | An open pull request gets a preview at `<name>.<domain>`. | Go, browser, container |
-| 3 | Each preview is its own Compose stack, defined by `compose.preview.yml` at its commit. | Go, container |
+| 3 | Each preview is its own Compose stack, defined by `compose.preview.yml` at its commit, with the configured image tagged for its branch. | Go, container |
 | 4 | A preview whose image is not pushed yet waits and starts once it is. | Go, container |
 | 5 | A new image or commit redeploys the preview and keeps its data. | Go, container |
 | 6 | Closing the pull request removes containers, networks and volumes. | Go, container |
@@ -35,6 +37,11 @@ and fewer than about ten open pull requests.
 | 10 | A Compose file that could reach the host is rejected. | Go tests |
 | 11 | Previews cannot reach each other or Branchverse, or read its secrets. | Go, container |
 | 12 | State survives restarts and can be backed up and restored. | Go, container |
+| 13 | A missing configuration file is created with default values. | Go, container |
+| 14 | With the API key, a branch is deployed at once; without it, nothing happens. | Go, browser, container |
+| 15 | The API key is generated, replaced and revoked on the overview page. | Go, frontend, browser |
+| 16 | If an image names its commit, the overview shows whether it is current. | Go, browser, container |
+| 17 | Old unused images are deleted. | Go, container |
 
 "Browser" means the Playwright tests, "container" the checks in
 `tests/container`.

@@ -2,10 +2,15 @@
 
 ## Requirements
 
-- A Linux host (amd64 or arm64) used for previews only, with Docker Engine and
-  the Compose plugin.
-- A domain managed by Cloudflare.
-- A GitHub repository whose CI pushes container images.
+| What | Details |
+| --- | --- |
+| Host | Linux (amd64 or arm64), used for previews only. Docker Engine 28 or newer with Compose 2.33.1 or newer. |
+| DNS | Two records pointing to your reverse proxy: the domain itself, such as `preview.example.com`, and its wildcard `*.preview.example.com`. Every name below the domain belongs to previews. |
+| Reverse proxy | Any proxy or tunnel that meets the [requirements below](#3-reverse-proxy). It is not part of Branchverse. |
+| Certificate | For HTTPS, one that covers both names. A wildcard covers one level only: `*.example.com` does not cover `app.preview.example.com`. |
+| Access control | Provided by your proxy or network. **Branchverse has no login.** |
+| Repository | On GitHub, with CI that pushes an image for every branch to a container registry. |
+| Outbound access | HTTPS to GitHub and to your registry. GitHub does not need to reach the server. |
 
 ## 1. Add a Compose file
 
@@ -19,15 +24,18 @@ you added the file show "does not contain compose.preview.yml".
 
 ## 2. Push images from CI
 
-Branchverse expects these tags:
+Branchverse expects these tags of the configured `image`:
 
 | Preview | Image tag |
 | --- | --- |
 | `latest` | `latest` |
 | `edge` | `edge` |
-| pull request | the branch name, with characters other than `A-Z a-z 0-9 _ . -` replaced by `-` |
+| a branch (pull request or persistent) | the branch name, with characters other than `A-Z a-z 0-9 _ . -` replaced by `-` |
 
-This workflow for the application repository produces them:
+This workflow for the application repository produces them on Docker Hub. It uses
+the variable `DOCKERHUB_IMAGENAME` and the secrets `DOCKERHUB_USERNAME` and
+`DOCKERHUB_TOKEN` of that repository; set `image` in Branchverse to the same name.
+Other registries work the same way.
 
 ```yaml
 name: Preview images
@@ -42,18 +50,16 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v7
       - uses: docker/login-action@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ vars.DOCKERHUB_IMAGENAME }}
           flavor: latest=false
           tags: |
             type=ref,event=branch
@@ -65,30 +71,59 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      # Optional: deploy at once instead of waiting for the next check.
+      - name: Refresh the preview
+        env:
+          BRANCHVERSE_API_KEY: ${{ secrets.BRANCHVERSE_API_KEY }}
+          BRANCH: ${{ github.event_name == 'release' && 'latest' || github.ref_name }}
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -G \
+            -H "X-API-Key: $BRANCHVERSE_API_KEY" --data-urlencode "branch=$BRANCH" \
+            https://preview.example.com/api/hooks/refresh)
+          # 404: the branch has no preview, because it has no pull request.
+          case $status in 202 | 404) ;; *) echo "Refresh failed: $status" >&2; exit 1 ;; esac
 ```
 
 Pin the actions to commit SHAs according to your own policy. Do not name a
-branch `latest` or `edge`: its image would overwrite the special tag.
+branch `latest` or `edge`: its image would overwrite the special tag. For the last
+step, see [refresh from CI](operations.md#refresh-from-ci).
 
-## 3. Cloudflare
+The label `org.opencontainers.image.revision` is optional. If it holds the commit
+the image was built from, as in this workflow, the overview shows whether a
+preview runs the latest commit. Workflows triggered by `pull_request` events
+would label a merge commit; set the label to
+`${{ github.event.pull_request.head.sha }}` there.
 
-Set up access control **before** the hostnames reach your server. Use a domain
-that is only used for previews, because the wildcard catches every subdomain.
+Branchverse checks the registry every interval. Docker Hub does not count
+[version checks](https://docs.docker.com/docker-hub/usage/pulls/) towards its
+pull limits, only downloads.
 
-1. In Zero Trust, create an **Access application** of the type self-hosted that
-   covers both `example.com` and `*.example.com`, with a policy that allows only
-   your team. Both hostnames are required: one without protection exposes either
-   the overview page (including logs and reset) or all previews.
-2. Create a **Tunnel** and copy its token.
-3. Add two public hostnames to the tunnel, `example.com` and `*.example.com`,
-   both with the service `http://branchverse:8080`.
-4. Check the DNS records: both names need a proxied `CNAME` to
-   `<tunnel-id>.cfargotunnel.com`. Cloudflare may not create the wildcard record
-   for you.
+## 3. Reverse proxy
 
-Cloudflare's free certificate covers `example.com` and one level below it. A
-deeper domain such as `*.preview.example.com` needs an additional certificate
-product.
+Branchverse speaks plain HTTP. The proxy in front of it has to:
+
+1. Accept both the domain and the wildcard, and terminate TLS.
+2. Forward both to Branchverse and **keep the `Host` header**, which selects the
+   preview.
+3. **Restrict access** on both names to the people who may use them. Whoever
+   reaches the overview can read logs, delete preview data and create API keys.
+4. Forward WebSocket upgrades, if your application uses them.
+
+If CI should [refresh previews](operations.md#refresh-from-ci), let the path
+prefix `/api/hooks/` **on the domain itself** pass without access control; those
+requests need an API key. Do not exempt anything else.
+
+The deployment example publishes Branchverse on `127.0.0.1:8080` for a proxy on
+the same host. A proxy in a container can instead join the network
+`branchverse_default` and use `http://branchverse:8080`. Do not publish the port
+on an address that others, including previews, can reach.
+
+If your access control keeps its session in a cookie for the whole domain, or in
+the `Authorization` header, let the proxy remove it before forwarding. Otherwise
+the code of a preview receives it; see
+[security](../technical/architecture.md#security).
+
+Set up access control **before** the DNS records lead to the server.
 
 ## 4. GitHub token
 
@@ -101,38 +136,40 @@ Copy the [`deploy/`](../../deploy/) directory to the host and run inside it:
 
 ```sh
 cp .env.example .env
-stat -c %g /var/run/docker.sock      # value for DOCKER_GID
-mkdir -p secrets docker-config
-printf '%s' 'github_pat_...' > secrets/github_token
-echo '{}' > docker-config/config.json
+stat -c %g /var/run/docker.sock      # value for DOCKER_GID in .env
+mkdir -p config/docker
+sudo chown -R 65532 config           # Branchverse runs as this user
+docker compose up -d
 ```
 
-For private images, put registry credentials into `docker-config/config.json`.
-For GHCR, use a token with `read:packages`:
+The first start creates `config/config.yaml` and stops, because required settings
+are missing; Docker keeps restarting it. Fill in at least `repository`, `image`,
+`domain` and `github_token` (see [configuration](configuration.md)):
+
+```sh
+sudoedit config/config.yaml
+docker compose restart branchverse
+docker compose logs -f branchverse
+curl -fsS http://127.0.0.1:8080/healthz
+```
+
+Open `https://preview.example.com` through your proxy.
+
+### Private images
+
+Put registry credentials into `config/docker/config.json`. For Docker Hub, use an
+access token with read access:
 
 ```sh
 auth=$(printf '%s:%s' YOUR_USER YOUR_TOKEN | base64 -w0)
-printf '{"auths":{"ghcr.io":{"auth":"%s"}}}' "$auth" > docker-config/config.json
+printf '{"auths":{"https://index.docker.io/v1/":{"auth":"%s"}}}' "$auth" |
+  sudo tee config/docker/config.json >/dev/null
+sudo chown 65532 config/docker/config.json
+sudo chmod 400 config/docker/config.json
 ```
 
-Credential helpers configured on the host do not work inside the container.
-
-Branchverse runs as user 65532, which has to read both files:
-
-```sh
-sudo chown 65532 secrets/github_token docker-config/config.json
-sudo chmod 400 secrets/github_token docker-config/config.json
-```
-
-Edit `.env` (see [configuration](configuration.md)), then start:
-
-```sh
-docker compose up -d
-docker compose ps                      # branchverse should become healthy
-docker compose logs -f branchverse
-```
-
-Open `https://example.com`.
+For another registry, replace the address with its host name. Credential helpers
+configured on the host do not work inside the container.
 
 ## Docker networks
 

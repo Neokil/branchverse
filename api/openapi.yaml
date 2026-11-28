@@ -4,9 +4,10 @@ info:
   version: "1.0.0"
   description: >
     API behind the overview page. It is served on the configured domain only.
-    The API has no authentication of its own: Cloudflare Access must protect
-    the domain. Requests that change state are rejected when a browser reports
-    them as coming from another origin, including preview subdomains.
+    Except for the paths below /api/hooks/, which require the API key, it has
+    no authentication of its own: a proxy in front must control access.
+    Requests that change state are rejected when a browser reports them as
+    coming from another origin, including preview subdomains.
     Lists are not paginated, because the number of previews is small.
   license:
     name: MIT

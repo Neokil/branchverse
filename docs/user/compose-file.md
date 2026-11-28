@@ -8,15 +8,35 @@ the commit being previewed. A complete
 
 1. **Exactly one service** has the label `branchverse.port` with the container
    port that serves HTTP. Requests to the subdomain go there.
-2. **At least one image** uses `${BRANCHVERSE_TAG}`. Only those images are
-   checked for updates on every sync.
+2. **At least one service** has `image: ${BRANCHVERSE_APP_IMAGE}`: the `image`
+   from Branchverse's [configuration](configuration.md) with the tag of the
+   preview.
 3. Do not publish ports. Branchverse reaches the web service through a private
-   network.
+   network, see
+   [how requests reach a preview](../technical/architecture.md#how-requests-reach-a-preview).
+
+Further images that are built per branch, such as a worker, can use
+`${BRANCHVERSE_TAG}`:
+
+```yaml
+services:
+  web:
+    image: ${BRANCHVERSE_APP_IMAGE}
+    labels:
+      branchverse.port: 8080
+  worker:
+    image: neokil/my-app-worker:${BRANCHVERSE_TAG}
+  cache:
+    image: redis:8-alpine
+```
+
+Images that use either variable are checked for updates on every sync.
 
 ## Variables
 
 | Variable | Example for branch `feature/login` |
 | --- | --- |
+| `BRANCHVERSE_APP_IMAGE` | `neokil/my-app:feature-login` |
 | `BRANCHVERSE_TAG` | `feature-login` |
 | `BRANCHVERSE_NAME` | `feature-login` |
 | `BRANCHVERSE_HOST` | `feature-login.example.com` |
@@ -59,7 +79,8 @@ Because only this one file is read from the repository, `build`, `env_file`,
 - A service that runs once and exits, such as a migration job, should be
   referenced with `depends_on` and `condition: service_completed_successfully`.
 - Data lives in volumes. It survives new commits and images and is deleted by a
-  reset or when the pull request is closed. Your application has to migrate its
+  reset or when the preview is removed, for example because its pull request was
+  closed. Your application has to migrate its
   own schema.
 - Resource limits are not enforced by Branchverse; set `mem_limit` and `cpus`.
 

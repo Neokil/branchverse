@@ -32,5 +32,5 @@ Actions:
 Dependabot proposes updates weekly. After updating Go or npm dependencies, or the
 Docker image in the `Dockerfile`, run `make generate` for the notices. For a new
 Docker image also replace the license files in `scripts/third-party` if they
-changed. Tool versions in the `Makefile` and the Cloudflare and registry images
-in tests are updated by hand where Dependabot does not see them.
+changed. Tool versions in the `Makefile` and the registry and busybox images in
+the container checks are updated by hand where Dependabot does not see them.

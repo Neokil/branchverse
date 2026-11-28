@@ -1,5 +1,5 @@
 # Copy to the root of your application repository as compose.preview.yml.
-# Reference: docs/user/compose-file.md
+# Reference: docs/user/compose-file.md of Branchverse.
 services:
   web:
     # The image from Branchverse's configuration, tagged for this preview.

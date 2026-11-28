@@ -2,19 +2,29 @@
 
 | Decision | Reason | Consequence |
 | --- | --- | --- |
-| Poll GitHub instead of webhooks. | The server is not reachable from GitHub. | Changes arrive after up to one interval. |
+| Poll GitHub instead of webhooks. | The server is not reachable from GitHub. | Changes arrive after up to one interval, unless CI requests a refresh. |
 | CI builds images; Branchverse pulls them. | No pull request code runs during a build on the host. | CI must follow the tag convention. |
-| Detect new images by pulling every interval. | Works with any registry and needs no registry API. | Registries with strict rate limits may need a longer interval. |
-| Subdomains instead of `/branch` paths. | Applications need no base path support. | Needs a wildcard hostname and certificate. |
+| The application image is a setting; the tag comes from the branch. | One place names the registry. | At least one service must use `${BRANCHVERSE_APP_IMAGE}`. |
+| Detect new images by pulling every interval. | Works with any registry and needs no registry API. | Registries that count checks may need a longer interval. |
+| The revision label is optional. | Not every CI sets it. | Without it, the overview cannot tell whether an image is current. |
+| Delete unused images older than a week. | The host serves Branchverse only. | The age counts from the build; other unused images are deleted too. |
+| Subdomains instead of `/branch` paths. | Applications need no base path support. | Needs wildcard DNS and a wildcard certificate. |
 | One Compose project per preview, file read from the branch. | A branch can change its services. | The file is untrusted and passes an allow-list. |
 | Re-serialise the validated model as JSON. | What is checked is exactly what runs. | Only Branchverse variables can be interpolated. |
-| Own reverse proxy. | Routing follows the preview state without a second component. | Branchverse must run in Docker to reach previews. |
+| No secrets from the server for previews. | Not needed. | Values a preview needs are written in its Compose file. |
+| No default resource limits for now. | Not needed yet. | One preview can exhaust the host. |
+| Own proxy for the subdomains. | Routing follows the preview state without a second component. | Branchverse must run in Docker to reach previews. |
+| The proxy in front, TLS and access control are left to the operator. | They depend on the infrastructure. | The deployment example only publishes a loopback port. |
+| No authentication in Branchverse, and no verification of tokens of the access proxy. | Access control exists in front of it. | Exception to "enforce authorization in the backend". |
+| Refuse connections on unknown addresses instead of configuring a listen address. | Safe with any configuration. | Networks joined after the start need a restart. |
+| One API key for refresh requests. | The only machine access, with one caller: CI. | Whoever has it can refresh every preview. |
+| Refreshes run beside the scheduled round. | A refresh must not wait for slow previews. | One lock per preview and numbered snapshots coordinate them. |
 | One edge network per preview. | Isolates previews from each other. | Uses more Docker networks. |
+| One configuration file; the only command runs the server. | Simple to operate. | No health check, backup or version command. The image has no container health check, although the standard expects health to be verified: the container tests use `/healthz`. A backup copies the stopped data directory. |
 | Docker CLI and Compose binaries in the scratch image. | Exact Compose behaviour without embedding it as a library. | A larger image; the bundled binaries need updates. |
 | Mount the Docker socket. | Required to manage containers. | Root-equivalent; exception to the hardening baseline. |
-| No authentication in Branchverse. | Cloudflare Access already protects the domain. | Exception to "enforce authorization in the backend". |
 | No read or write timeout on the server. | Previews may stream, upload or use websockets. | Header and idle timeouts, and per-request limits on the API. |
 | SQLite (pure Go driver). | One process, little data, static binary. | One instance only. |
-| Standard library GitHub client. | Five endpoints do not justify a dependency. | Pagination and limits are handled here. |
-| Deploy in rounds that wait for all previews. | No concurrent operations on a stack. | A slow deployment delays the next check. |
+| Standard library GitHub client. | Few endpoints do not justify a dependency. | Pagination and limits are handled here. |
+| A round waits for all its previews. | Simple scheduling. | A slow deployment delays the next round. |
 | TypeScript 5.9 and ESLint 9, not the newest majors. | The type generator and lint plugins do not support them yet. | Revisit when they do. |

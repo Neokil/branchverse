@@ -114,7 +114,7 @@ func (g *gateway) rewrite(request *httputil.ProxyRequest) {
 	request.Out.Host = request.In.Host
 	request.Out.Header["X-Forwarded-For"] = request.In.Header["X-Forwarded-For"]
 	request.SetXForwarded()
-	// TLS ends at Cloudflare, so the connection itself does not tell.
+	// TLS ends at the proxy in front, so the connection itself does not tell.
 	request.Out.Header.Set("X-Forwarded-Proto", g.options.PublicScheme)
 	removeAccessToken(request.Out.Header)
 }

@@ -9,7 +9,7 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
-    // Run Branchverse with BRANCHVERSE_DOMAIN=localhost next to "npm run dev".
+    // Run Branchverse with the domain "localhost" next to "npm run dev".
     proxy: { '/api': 'http://127.0.0.1:8080' },
   },
   test: {
