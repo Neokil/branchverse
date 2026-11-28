@@ -15,6 +15,11 @@ export class ApiError extends Error {
   override name = 'ApiError';
 }
 
+/** The text to show for a failed request. */
+export function errorText(cause: unknown): string {
+  return cause instanceof Error ? cause.message : 'The request failed.';
+}
+
 const client = createClient<paths>({
   baseUrl: window.location.origin,
   // Resolved on every call, so that tests can replace fetch.

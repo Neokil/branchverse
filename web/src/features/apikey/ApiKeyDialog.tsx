@@ -1,76 +1,31 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { createApiKey, getApiKey, revokeApiKey } from '../../api/client';
 import { Dialog } from '../../components/Dialog';
 import { RelativeTime } from '../../components/RelativeTime';
-
-type State =
-  | { kind: 'loading' }
-  | { kind: 'failed'; message: string }
-  // secret is only known right after the key was created.
-  | { kind: 'ready'; createdAt: string | null; secret?: string };
-
-function describe(cause: unknown) {
-  return cause instanceof Error ? cause.message : 'The request failed.';
-}
+import { useAction, useLoad } from '../../components/useRequest';
 
 /** Manages the key with which CI can request a refresh. */
 export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
-  const [state, setState] = useState<State>({ kind: 'loading' });
-  const [revision, setRevision] = useState(0);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    getApiKey(controller.signal)
-      .then(({ createdAt }) => {
-        if (!controller.signal.aborted) setState({ kind: 'ready', createdAt });
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setState({ kind: 'failed', message: describe(cause) });
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [revision]);
-
-  async function change(request: () => Promise<State>) {
-    setSending(true);
-    setError(null);
-    setCopied(null);
-    try {
-      setState(await request());
-    } catch (cause) {
-      setError(describe(cause));
-    }
-    setSending(false);
-  }
+  const { state, reload, replace } = useLoad(getApiKey);
+  const change = useAction();
+  // Only known right after the key was created.
+  const [secret, setSecret] = useState<string | null>(null);
+  const createdAt = state.status === 'ready' ? state.data.createdAt : null;
 
   const create = () =>
-    change(async () => {
-      const { key, createdAt } = await createApiKey();
-      return { kind: 'ready', createdAt, secret: key };
+    change.run(async () => {
+      const created = await createApiKey();
+      replace({ createdAt: created.createdAt });
+      setSecret(created.key);
     });
 
   const revoke = () =>
-    change(async () => {
+    change.run(async () => {
       await revokeApiKey();
-      return { kind: 'ready', createdAt: null };
+      replace({ createdAt: null });
+      setSecret(null);
     });
-
-  async function copy(secret: string) {
-    try {
-      await navigator.clipboard.writeText(secret);
-      setCopied('Copied.');
-    } catch {
-      // Browsers only allow this on secure pages.
-      setCopied('Copying failed. Select the key and copy it yourself.');
-    }
-  }
-
-  const exists = state.kind === 'ready' && state.createdAt !== null;
 
   return (
     <Dialog title="API key" onClose={onClose} wide>
@@ -83,55 +38,41 @@ export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
   --data-urlencode "branch=$BRANCH" ${window.location.origin}/api/hooks/refresh`}
       </pre>
 
-      {state.kind === 'loading' && <p role="status">Loading…</p>}
-      {state.kind === 'failed' && <p role="alert">{state.message}</p>}
-      {state.kind === 'ready' &&
-        (state.secret ? (
-          <div className="secret">
-            <label>
-              New API key
-              <input
-                readOnly
-                value={state.secret}
-                onFocus={(event) => {
-                  event.target.select();
-                }}
-              />
-            </label>
-            <button type="button" onClick={() => void copy(state.secret ?? '')}>
-              Copy
-            </button>
-            <p role="status">{copied ?? 'Copy the key now. It is not shown again.'}</p>
-          </div>
-        ) : state.createdAt ? (
+      {state.status === 'loading' && <p role="status">Loading…</p>}
+      {state.status === 'failed' && <p role="alert">{state.error}</p>}
+      {secret ? (
+        <NewKey key={secret} secret={secret} />
+      ) : (
+        state.status === 'ready' &&
+        (createdAt ? (
           <p>
-            A key was created <RelativeTime value={state.createdAt} />.
+            A key was created <RelativeTime value={createdAt} />.
           </p>
         ) : (
           <p>There is no key yet.</p>
-        ))}
-      {exists && <p>Replacing or revoking the key stops the current one from working.</p>}
-      {error && <p role="alert">{error}</p>}
+        ))
+      )}
+      {createdAt && <p>Replacing or revoking the key stops the current one from working.</p>}
+      {change.error && <p role="alert">{change.error}</p>}
 
       <div className="actions">
-        {state.kind === 'failed' && (
-          <button
-            type="button"
-            onClick={() => {
-              setState({ kind: 'loading' });
-              setRevision((value) => value + 1);
-            }}
-          >
+        {state.status === 'failed' && (
+          <button type="button" onClick={reload}>
             Try again
           </button>
         )}
-        {state.kind === 'ready' && (
-          <button type="button" disabled={sending} onClick={() => void create()}>
-            {exists ? 'Replace key' : 'Generate key'}
+        {state.status === 'ready' && (
+          <button type="button" disabled={change.running} onClick={() => void create()}>
+            {createdAt ? 'Replace key' : 'Generate key'}
           </button>
         )}
-        {exists && (
-          <button type="button" className="danger" disabled={sending} onClick={() => void revoke()}>
+        {createdAt && (
+          <button
+            type="button"
+            className="danger"
+            disabled={change.running}
+            onClick={() => void revoke()}
+          >
             Revoke key
           </button>
         )}
@@ -140,5 +81,38 @@ export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
         </button>
       </div>
     </Dialog>
+  );
+}
+
+function NewKey({ secret }: { secret: string }) {
+  const [copied, setCopied] = useState<string | null>(null);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(secret);
+      setCopied('Copied.');
+    } catch {
+      // Browsers only allow this on secure pages.
+      setCopied('Copying failed. Select the key and copy it yourself.');
+    }
+  }
+
+  return (
+    <div className="secret">
+      <label>
+        New API key
+        <input
+          readOnly
+          value={secret}
+          onFocus={(event) => {
+            event.target.select();
+          }}
+        />
+      </label>
+      <button type="button" onClick={() => void copy()}>
+        Copy
+      </button>
+      <p role="status">{copied ?? 'Copy the key now. It is not shown again.'}</p>
+    </div>
   );
 }

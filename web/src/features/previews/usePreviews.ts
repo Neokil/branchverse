@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { getOverview, type Overview } from '../../api/client';
+import { errorText, getOverview, type Overview } from '../../api/client';
 
-export const POLL_INTERVAL_MS = 5_000;
+const POLL_INTERVAL_MS = 5_000;
 
-export interface PreviewsState {
+interface PreviewsState {
   /** The latest successful answer; kept while later requests fail. */
   overview: Overview | null;
   error: string | null;
@@ -30,7 +30,7 @@ export function usePreviews(interval = POLL_INTERVAL_MS): PreviewsState {
         setError(null);
       } catch (cause) {
         if (controller.signal.aborted) return;
-        setError(cause instanceof Error ? cause.message : 'Loading failed.');
+        setError(errorText(cause));
       }
       timer = window.setTimeout(() => void load(), interval);
     }

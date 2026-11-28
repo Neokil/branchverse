@@ -1,7 +1,6 @@
-import { useState } from 'react';
-
 import { resetPreview } from '../../api/client';
 import { Dialog } from '../../components/Dialog';
+import { useAction } from '../../components/useRequest';
 
 interface ResetDialogProps {
   name: string;
@@ -10,20 +9,13 @@ interface ResetDialogProps {
 }
 
 export function ResetDialog({ name, onClose, onRequested }: ResetDialogProps) {
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const reset = useAction();
 
-  async function confirm() {
-    setSending(true);
-    setError(null);
-    try {
+  const confirm = () =>
+    reset.run(async () => {
       await resetPreview(name);
       onRequested();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The reset failed.');
-      setSending(false);
-    }
-  }
+    });
 
   return (
     <Dialog title={`Reset data of ${name}?`} onClose={onClose}>
@@ -31,13 +23,18 @@ export function ResetDialog({ name, onClose, onRequested }: ResetDialogProps) {
         This permanently deletes the databases and files of this preview. It is then started again
         from empty.
       </p>
-      {error && <p role="alert">{error}</p>}
+      {reset.error && <p role="alert">{reset.error}</p>}
       <div className="actions">
         <button type="button" onClick={onClose}>
           Cancel
         </button>
-        <button type="button" className="danger" disabled={sending} onClick={() => void confirm()}>
-          {sending ? 'Requesting…' : 'Delete data and redeploy'}
+        <button
+          type="button"
+          className="danger"
+          disabled={reset.running}
+          onClick={() => void confirm()}
+        >
+          {reset.running ? 'Requesting…' : 'Delete data and redeploy'}
         </button>
       </div>
     </Dialog>
