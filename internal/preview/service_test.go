@@ -167,6 +167,8 @@ type fixture struct {
 	source  *fakeSource
 	engine  *fakeEngine
 	store   *storage.Store
+	// shutdown ends the context of the service.
+	shutdown context.CancelFunc
 }
 
 func newFixture(t *testing.T, change ...func(*preview.Config)) fixture {
@@ -190,15 +192,19 @@ func newFixture(t *testing.T, change ...func(*preview.Config)) fixture {
 	for _, apply := range change {
 		apply(&config)
 	}
-	service := preview.NewService(config, source, engine, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	return fixture{service, source, engine, store}
+	ctx, shutdown := context.WithCancel(context.Background())
+	service := preview.NewService(ctx, config, source, engine, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	// Nothing may use the database after it is closed.
+	t.Cleanup(func() { shutdown(); service.Wait() })
+	return fixture{service, source, engine, store, shutdown}
 }
 
 func (f fixture) sync(t *testing.T) {
 	t.Helper()
-	if err := f.service.Reconcile(context.Background()); err != nil {
-		t.Fatalf("Reconcile: %v", err)
+	if err := f.service.Sync(context.Background()); err != nil {
+		t.Fatalf("Sync: %v", err)
 	}
+	f.service.Wait()
 }
 
 func (f fixture) get(t *testing.T, name string) preview.Preview {
@@ -248,6 +254,22 @@ func TestDeploysEveryTarget(t *testing.T) {
 	}
 	if state := f.service.SyncState(); state.LastSuccess == nil || state.Error != "" {
 		t.Errorf("state = %+v", state)
+	}
+}
+
+func TestNewPreviewsAreListedBeforeTheyDeploy(t *testing.T) {
+	f := newFixture(t)
+	release := make(chan struct{})
+	f.engine.onUp = func(string) { <-release }
+	defer close(release)
+
+	if err := f.service.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"latest", "edge", "feat"} {
+		if p := f.get(t, name); p.Status == preview.StatusRunning {
+			t.Errorf("%s = %+v", name, p)
+		}
 	}
 }
 
@@ -353,28 +375,15 @@ func TestUnusedImagesAreCleanedUp(t *testing.T) {
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	f.service.SetClock(func() time.Time { return now })
 
-	// Nothing is deleted while it is unknown which previews should exist.
-	f.source.err = errors.New("GitHub is down")
-	if err := f.service.Reconcile(context.Background()); err == nil {
-		t.Fatal("Reconcile hid the error")
-	}
-	if len(f.engine.prunes) != 0 {
-		t.Fatalf("prunes = %v", f.engine.prunes)
-	}
-
-	f.source.err = nil
 	f.engine.pruneErr = errors.New("daemon busy")
-	f.sync(t)
-	if got := f.engine.calls[len(f.engine.calls)-1]; got != "prune images" {
-		t.Errorf("last call = %q, images must be deleted after the deployments", got)
-	}
+	f.service.CleanImages()
 	now = now.Add(59 * time.Minute)
-	f.sync(t)
+	f.service.CleanImages()
 	if want := []time.Duration{48 * time.Hour}; !slices.Equal(f.engine.prunes, want) {
 		t.Errorf("prunes = %v, want %v", f.engine.prunes, want)
 	}
 	now = now.Add(time.Minute)
-	f.sync(t)
+	f.service.CleanImages()
 	if len(f.engine.prunes) != 2 {
 		t.Errorf("prunes after an hour = %v", f.engine.prunes)
 	}
@@ -382,7 +391,7 @@ func TestUnusedImagesAreCleanedUp(t *testing.T) {
 
 func TestImageCleanupCanBeDisabled(t *testing.T) {
 	f := newFixture(t)
-	f.sync(t)
+	f.service.CleanImages()
 	if len(f.engine.prunes) != 0 {
 		t.Errorf("prunes = %v", f.engine.prunes)
 	}
@@ -435,8 +444,8 @@ func TestSourceFailureRemovesNothing(t *testing.T) {
 	f.engine.reset()
 	f.source.err = errors.New("rate limited")
 
-	if err := f.service.Reconcile(context.Background()); err == nil {
-		t.Fatal("Reconcile hid the error")
+	if err := f.service.Sync(context.Background()); err == nil {
+		t.Fatal("Sync hid the error")
 	}
 	if len(f.engine.calls) != 0 {
 		t.Errorf("engine was called: %v", f.engine.calls)
@@ -595,15 +604,13 @@ func TestFailedResetStaysRequested(t *testing.T) {
 
 func TestShutdownIsNotRecordedAsFailure(t *testing.T) {
 	f := newFixture(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	f.engine.onUp = func(string) { cancel() }
-	f.engine.upErr["bv-latest"] = context.Canceled
-	f.engine.upErr["bv-edge"] = context.Canceled
-	f.engine.upErr["bv-feat"] = context.Canceled
-
-	if err := f.service.Reconcile(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Reconcile = %v", err)
+	f.engine.onUp = func(string) { f.shutdown() }
+	for _, project := range []string{"bv-latest", "bv-edge", "bv-feat"} {
+		f.engine.upErr[project] = context.Canceled
 	}
+
+	f.sync(t)
+
 	if p := f.get(t, "feat"); p.Status == preview.StatusFailed {
 		t.Errorf("preview = %+v", p)
 	}
@@ -611,22 +618,32 @@ func TestShutdownIsNotRecordedAsFailure(t *testing.T) {
 
 func TestRunStopsAndHandlesTriggers(t *testing.T) {
 	f := newFixture(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { defer close(done); f.service.Run(ctx) }()
+	done := f.start()
 
 	waitFor(t, func() bool { return slices.Contains(f.engine.callsFor("bv-feat"), "up") })
-	if err := f.service.RequestReset(ctx, "feat"); err != nil {
+	if err := f.service.RequestReset(context.Background(), "feat"); err != nil {
 		t.Fatal(err)
 	}
 	// The interval is an hour, so only the trigger can cause the reset.
 	waitFor(t, func() bool { return slices.Contains(f.engine.callsFor("bv-feat"), "remove") })
 
-	cancel()
+	f.stop(t, done)
+}
+
+// start runs the service in the background; done is closed when Run returns.
+func (f fixture) start() (done <-chan struct{}) {
+	returned := make(chan struct{})
+	go func() { defer close(returned); f.service.Run() }()
+	return returned
+}
+
+func (f fixture) stop(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	f.shutdown()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		t.Fatal("Run did not stop")
+		t.Error("Run did not stop")
 	}
 }
 
@@ -647,12 +664,9 @@ func TestRunReconnectsWithoutTheRepository(t *testing.T) {
 	f.engine.reset()
 	f.source.err = errors.New("GitHub is down")
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { defer close(done); f.service.Run(ctx) }()
+	done := f.start()
 	waitFor(t, func() bool { return slices.Contains(f.engine.callsFor("bv-feat-edge"), "attach") })
-	cancel()
-	<-done
+	f.stop(t, done)
 }
 
 func TestLogsAndURL(t *testing.T) {

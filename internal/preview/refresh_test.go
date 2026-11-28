@@ -3,7 +3,6 @@ package preview_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -15,17 +14,8 @@ import (
 // run starts the service until the test ends.
 func (f fixture) run(t *testing.T) {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { defer close(done); f.service.Run(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("Run did not stop")
-		}
-	})
+	done := f.start()
+	t.Cleanup(func() { f.stop(t, done) })
 }
 
 func (f fixture) isRunning(name, commit string) func() bool {
@@ -118,7 +108,7 @@ func TestRefreshCreatesThePreviewOfANewPullRequest(t *testing.T) {
 	waitFor(t, f.isRunning("fresh", "f1"))
 }
 
-func TestRefreshDoesNotWaitForARound(t *testing.T) {
+func TestRefreshDoesNotWaitForOtherPreviews(t *testing.T) {
 	f := newFixture(t)
 	g := hold(t, f.engine, "bv-edge")
 	f.run(t)
@@ -127,7 +117,7 @@ func TestRefreshDoesNotWaitForARound(t *testing.T) {
 
 	f.source.push("c2")
 	f.refresh(t, "feat", "feat")
-	// The round is still waiting for edge.
+	// edge is still being deployed.
 	waitFor(t, f.isRunning("feat", "c2"))
 	g.open()
 }
@@ -146,38 +136,6 @@ func TestOperationsOnOnePreviewDoNotOverlap(t *testing.T) {
 	}
 	g.open()
 	waitFor(t, f.isRunning("feat", "c2"))
-}
-
-func TestOlderRoundDoesNotUndoARefresh(t *testing.T) {
-	f := newFixture(t)
-	f.source.snapshot.PullRequests = []preview.PullRequest{
-		{Number: 1, Branch: "feat", Commit: "c1"},
-		{Number: 2, Branch: "a", Commit: "a1"},
-		{Number: 3, Branch: "b", Commit: "b1"},
-	}
-	// Four previews fill the round, so "b" waits for its turn.
-	g := hold(t, f.engine, "bv-latest", "bv-edge", "bv-feat", "bv-a")
-	f.run(t)
-	for _, project := range []string{"bv-latest", "bv-edge", "bv-feat", "bv-a"} {
-		waitFor(t, func() bool { return f.ups(project) == 1 })
-	}
-
-	f.source.mu.Lock()
-	f.source.snapshot.PullRequests[2].Commit = "b2"
-	f.source.mu.Unlock()
-	f.refresh(t, "b", "b")
-	waitFor(t, f.isRunning("b", "b2"))
-	g.open()
-
-	// Waits for the first round to end and runs a second one.
-	f.sync(t)
-	if p := f.get(t, "b"); p.Commit != "b2" || p.DeployedCommit != "b2" {
-		t.Errorf("preview = %+v", p)
-	}
-	// One start by the refresh and one by the second round, none by the first.
-	if got := f.ups("bv-b"); got != 2 {
-		t.Errorf("%d starts of b, want 2", got)
-	}
 }
 
 func TestRefreshSelectsPreviews(t *testing.T) {
@@ -201,22 +159,4 @@ func TestRefreshSelectsPreviews(t *testing.T) {
 	if !errors.Is(err, preview.ErrSourceUnavailable) {
 		t.Errorf("RequestRefresh = %v, want ErrSourceUnavailable", err)
 	}
-}
-
-func TestWaitingRefreshesAreBounded(t *testing.T) {
-	// Nothing processes the queue, because the service does not run.
-	f := newFixture(t)
-	f.source.snapshot.PullRequests = nil
-	for i := range 65 {
-		f.source.snapshot.PullRequests = append(f.source.snapshot.PullRequests,
-			preview.PullRequest{Number: i + 1, Branch: fmt.Sprintf("b%d", i), Commit: "c"})
-	}
-	for i := range 64 {
-		f.refresh(t, fmt.Sprintf("b%d", i), fmt.Sprintf("b%d", i))
-	}
-	if _, err := f.service.RequestRefresh(context.Background(), "b64"); !errors.Is(err, preview.ErrBusy) {
-		t.Errorf("RequestRefresh = %v, want ErrBusy", err)
-	}
-	// A preview that is waiting already takes no further space.
-	f.refresh(t, "b0", "b0")
 }

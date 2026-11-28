@@ -19,7 +19,6 @@
 | No authentication in Branchverse, and no verification of tokens of the access proxy. | Access control exists in front of it. | Exception to "enforce authorization in the backend". |
 | Refuse connections on unknown addresses instead of configuring a listen address. | Safe with any configuration. | Networks joined after the start need a restart. |
 | One API key for refresh requests. | The only machine access, with one caller: CI. | Whoever has it can refresh every preview. |
-| Refreshes run beside the scheduled round. | A refresh must not wait for slow previews. | One lock per preview and numbered snapshots coordinate them. |
 | One edge network per preview. | Isolates previews from each other. | Uses more Docker networks. |
 | One configuration file; the only command runs the server. | Simple to operate. | No health check, backup or version command. The image has no container health check, although the standard expects health to be verified: the container tests use `/healthz`. A backup copies the stopped data directory. |
 | Docker CLI and Compose binaries in the scratch image. | Exact Compose behaviour without embedding it as a library. | A larger image; the bundled binaries need updates. |
@@ -27,6 +26,6 @@
 | No read or write timeout on the server. | Previews may stream, upload or use websockets. | Header and idle timeouts, and per-request limits on the API. |
 | SQLite (pure Go driver). | One process, little data, static binary. | One instance only. |
 | Standard library GitHub client. | Few endpoints do not justify a dependency. | Pagination and limits are handled here. |
-| A round waits for all its previews. | Simple scheduling. | A slow deployment delays the next round. |
+| One queue for all deployments, in which only the newest state of a preview waits. | Syncs, refreshes and resets need no coordination, and a slow preview delays no other. | With eight slow deployments at once, the others wait. |
 | TypeScript 7 checks the types; its compatibility package for TypeScript 6 serves the tools. | The type generator and linter need the old compiler API. | Two compilers are installed. |
 | Override the peer versions of the type generator and the accessibility lint plugin. | They work with TypeScript 6 and ESLint 10 but do not declare it. | Remove the overrides in `web/package.json` once they do. |

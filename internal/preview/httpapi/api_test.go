@@ -280,7 +280,6 @@ func TestRefresh(t *testing.T) {
 		code   string
 	}{
 		preview.ErrUnknownBranch:     {404, "not_found"},
-		preview.ErrBusy:              {503, "busy"},
 		preview.ErrSourceUnavailable: {502, "repository_unavailable"},
 		errors.New("x"):              {500, "internal"},
 	} {

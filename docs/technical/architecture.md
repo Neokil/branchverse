@@ -44,7 +44,7 @@ The request keeps its `Host` header and receives `X-Forwarded-*` headers.
 WebSocket upgrades are forwarded. An unknown name answers 404, a preview that has
 not started 503.
 
-## Reconciliation
+## Syncing
 
 Every interval, and right after a reset request:
 
@@ -53,32 +53,30 @@ Every interval, and right after a reset request:
    data.
 2. Plan the targets: the persistent previews, then one per further branch with an
    open pull request.
-3. Remove stored previews without a target.
-4. For each target: read and render the Compose file, pull the images that depend
-   on the preview, `up --wait`, connect to the edge network, read the revision
-   label, record the result.
-5. At most once an hour, delete old unused images.
+3. Queue the removal of every stored preview without a target.
+4. List new targets as pending and queue a deployment for each: read and render
+   the Compose file, pull the images that depend on the preview, `up --wait`,
+   connect to the edge network, read the revision label, record the result.
 
-At start, before the first read, Branchverse reconnects to the edge networks of
-running previews, so that routes do not depend on GitHub.
+A refresh request does steps 1, 2 and 4 for the targets of one branch.
 
-Rounds never overlap. Up to four previews are processed in parallel. Every step is
-idempotent, so an interrupted run is repaired by the next one.
+At start, before the first sync, Branchverse reconnects to the edge networks of
+running previews, so that routes do not depend on GitHub. At most once an hour it
+deletes old unused images.
 
-## Refresh requests
+## Queue
 
-A refresh reads a snapshot, selects the targets of the branch and queues them for
-four workers of their own, which run step 4 above. At most 64 previews wait, and
-a preview waits only once.
+Deployments and removals run in one queue:
 
-Rounds and workers share two rules:
+- Tasks of one preview run one after another, and at most eight at a time.
+- A task that has not started is replaced by the next one of the same preview, so
+  there is never more than one waiting per preview.
+- The repository is read by one caller at a time, and the result is queued before
+  the next read. An older state can therefore not replace a newer one.
 
-- One lock per preview lets only one operation at a time work on a stack.
-- Snapshots are numbered. An operation based on an older snapshot than the one
-  already applied to a preview is skipped, so a long round cannot undo a refresh.
-
-The image cleanup excludes all deployments, so no image disappears between being
-pulled and being started.
+Every task is idempotent, so an interrupted one is repaired by the next sync. The
+image cleanup does not wait for the queue: if it deletes an image that has just
+been pulled, Docker pulls it again when starting.
 
 ## Storage
 
@@ -110,7 +108,7 @@ they do not make containers a sandbox against a determined attacker.
 | Refresh needs an API key of 256 random bits; only its SHA-256 is stored, and wrong keys are limited. | The path may be exempt from access control. |
 | Configuration file readable by its owner only. | Protects the GitHub token. |
 | Scratch image, non-root user, read-only filesystem, no capabilities. | Small attack surface. |
-| Bounded request bodies, concurrent log requests and waiting refreshes, timeouts. | Limited resource use. |
+| Bounded request bodies, concurrent log requests and deployments, timeouts. | Limited resource use. |
 
 **Known weaknesses.**
 

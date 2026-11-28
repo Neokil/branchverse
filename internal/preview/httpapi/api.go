@@ -163,7 +163,7 @@ func (a *api) list(w http.ResponseWriter, r *http.Request) {
 		item := previewResponse{
 			Name: p.Name, Kind: p.Kind, Ref: p.Ref, ImageTag: p.Tag, URL: a.options.Previews.URL(p.Name),
 			Status: p.Status, Message: p.Message,
-			Available:    p.WebPort != 0 && p.Status != preview.StatusRemoving,
+			Available:    p.Available(),
 			ResetPending: p.ResetRequested, Commit: p.Commit, DeployedCommit: p.DeployedCommit,
 			DeployedAt: p.DeployedAt, ImageRevision: p.ImageRevision, ImageOutdated: p.ImageOutdated(),
 		}
@@ -245,8 +245,6 @@ func (a *api) refresh(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, preview.ErrUnknownBranch):
 		a.fail(w, http.StatusNotFound, "not_found", "No preview belongs to this branch.")
-	case errors.Is(err, preview.ErrBusy):
-		a.fail(w, http.StatusServiceUnavailable, "busy", "Too many refreshes are waiting. Try again later.")
 	case errors.Is(err, preview.ErrSourceUnavailable):
 		a.options.Logger.Warn("refresh", "branch", branch, "error", err)
 		a.fail(w, http.StatusBadGateway, "repository_unavailable", "The repository cannot be read.")

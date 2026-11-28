@@ -34,12 +34,3 @@ UPDATE previews SET reset_requested = ? WHERE name = ?;
 
 -- name: DeletePreview :exec
 DELETE FROM previews WHERE name = ?;
-
--- name: AddPreview :exec
-INSERT INTO previews (
-    name, kind, ref, tag, commit_sha, pull_request, title, waiting, conflict,
-    status, message, web_port, image_id, deployed_commit, deployed_at_ms
-) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, '', '', NULL
-)
-ON CONFLICT (name) DO NOTHING;

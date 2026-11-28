@@ -21,10 +21,10 @@ from that commit.
 
 ## Timing
 
-Every interval, all previews are processed together, at most four at a time, and
-the next round starts when all are done. A slow deployment therefore delays other
-changes, closing and resets, at most by `deploy_timeout`. Refresh requests do not
-wait for the round.
+Every interval, Branchverse reads the repository and queues every preview. Up to
+eight are deployed or removed at a time, each of them for at most
+`deploy_timeout`. A slow preview delays only itself, unless eight are slow at
+once.
 
 ## Refresh from CI
 
@@ -54,11 +54,10 @@ changed.
 | 404 | No preview belongs to the branch, for example because it has no pull request. |
 | 429 | Ten wrong keys within a minute; further keys are refused until that minute has passed. |
 | 502 | GitHub cannot be read. |
-| 503 | Too many refreshes are waiting. |
 
 There is one key, which can refresh every preview. Generating a new one or
-revoking it stops the old one at once. Refresh requests that are waiting when
-Branchverse stops are dropped; the next round catches up.
+revoking it stops the old one at once. Deployments that are waiting when
+Branchverse stops are dropped; the next sync catches up.
 
 ## Reset
 
@@ -114,7 +113,7 @@ are unavailable until Branchverse has reconnected to them.
 
 ## Cleaning up
 
-After a round, at most once an hour, Branchverse deletes every image that no
+At most once an hour, Branchverse deletes every image that no
 container uses and that was **built** longer ago than `image_cleanup_after`. The
 age counts from the build, not from the last use, so a replaced image of an old
 build is deleted at the next cleanup. This affects all images on the host, which

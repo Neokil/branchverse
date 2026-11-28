@@ -30,6 +30,6 @@ type Preview struct {
 	ImageID        string
 	DeployedCommit string
 	DeployedAtMs   sql.NullInt64
-	ResetRequested int64
+	ResetRequested bool
 	ImageRevision  string
 }

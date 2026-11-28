@@ -101,31 +101,14 @@ func (s *Store) Save(ctx context.Context, p preview.Preview) error {
 	if p.DeployedAt != nil {
 		deployedAt = sql.NullInt64{Int64: p.DeployedAt.UnixMilli(), Valid: true}
 	}
-	var reset int64
-	if p.ResetRequested {
-		reset = 1
-	}
 	err := s.queries.UpsertPreview(ctx, db.UpsertPreviewParams{
 		Name: p.Name, Kind: string(p.Kind), Ref: p.Ref, Tag: p.Tag, CommitSha: p.Commit,
 		PullRequest: int64(p.PullRequest), Title: p.Title, Waiting: p.Waiting, Conflict: p.Conflict,
 		Status: string(p.Status), Message: p.Message, WebPort: int64(p.WebPort), ImageID: p.ImageID,
-		ImageRevision: p.ImageRevision, DeployedCommit: p.DeployedCommit, DeployedAtMs: deployedAt, ResetRequested: reset,
+		ImageRevision: p.ImageRevision, DeployedCommit: p.DeployedCommit, DeployedAtMs: deployedAt, ResetRequested: p.ResetRequested,
 	})
 	if err != nil {
 		return fmt.Errorf("write preview: %w", err)
-	}
-	return nil
-}
-
-// Add implements preview.Repository.
-func (s *Store) Add(ctx context.Context, p preview.Preview) error {
-	err := s.queries.AddPreview(ctx, db.AddPreviewParams{
-		Name: p.Name, Kind: string(p.Kind), Ref: p.Ref, Tag: p.Tag, CommitSha: p.Commit,
-		PullRequest: int64(p.PullRequest), Title: p.Title, Waiting: p.Waiting, Conflict: p.Conflict,
-		Status: string(p.Status),
-	})
-	if err != nil {
-		return fmt.Errorf("add preview: %w", err)
 	}
 	return nil
 }
@@ -161,11 +144,7 @@ func (s *Store) DeleteAPIKey(ctx context.Context) error {
 
 // SetResetRequested implements preview.Repository.
 func (s *Store) SetResetRequested(ctx context.Context, name string, requested bool) error {
-	var value int64
-	if requested {
-		value = 1
-	}
-	changed, err := s.queries.SetResetRequested(ctx, db.SetResetRequestedParams{ResetRequested: value, Name: name})
+	changed, err := s.queries.SetResetRequested(ctx, db.SetResetRequestedParams{ResetRequested: requested, Name: name})
 	if err != nil {
 		return fmt.Errorf("write reset request: %w", err)
 	}
@@ -190,7 +169,7 @@ func fromRow(row db.Preview) preview.Preview {
 			PullRequest: int(row.PullRequest), Title: row.Title, Waiting: row.Waiting, Conflict: row.Conflict,
 		},
 		Status: preview.Status(row.Status), Message: row.Message, WebPort: int(row.WebPort),
-		ImageID: row.ImageID, ImageRevision: row.ImageRevision, DeployedCommit: row.DeployedCommit, ResetRequested: row.ResetRequested != 0,
+		ImageID: row.ImageID, ImageRevision: row.ImageRevision, DeployedCommit: row.DeployedCommit, ResetRequested: row.ResetRequested,
 	}
 	if row.DeployedAtMs.Valid {
 		deployedAt := time.UnixMilli(row.DeployedAtMs.Int64).UTC()

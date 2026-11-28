@@ -89,7 +89,7 @@ paths:
       description: >
         Meant for CI, after it has pushed an image. The repository is read and
         the previews of the branch are deployed in the background, without
-        waiting for the next scheduled round. Data is kept. This is the only
+        waiting for the next scheduled sync. Data is kept. This is the only
         operation that needs the API key; a proxy may let it pass its own access
         control.
       security:
@@ -129,8 +129,6 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
         "502":
-          $ref: "#/components/responses/Error"
-        "503":
           $ref: "#/components/responses/Error"
   /api/api-key:
     get:
@@ -375,7 +373,6 @@ components:
                   invalid_request,
                   unauthorized,
                   too_many_requests,
-                  busy,
                   logs_unavailable,
                   repository_unavailable,
                   unavailable,

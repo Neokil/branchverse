@@ -101,8 +101,11 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 		logger.Warn("no GitHub token set; only public repositories work and rate limits are low")
 	}
 
+	// Ends the work in the background, also when the server fails.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	engine := docker.New(cfg.DockerBinary, stacks, cfg.Container)
-	service := preview.NewService(preview.Config{
+	service := preview.NewService(ctx, preview.Config{
 		Domain: cfg.Domain, PublicScheme: cfg.PublicScheme, ComposeFile: cfg.ComposeFile, Image: cfg.Image,
 		Persistent: preview.PersistentPreviews(cfg.PersistentBranches),
 		Interval:   cfg.PollInterval, DeployTimeout: cfg.DeployTimeout, ImageCleanupAfter: cfg.ImageCleanupAfter,
@@ -141,12 +144,10 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 		}
 	}
 
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	worker := make(chan struct{})
 	go func() {
 		defer close(worker)
-		service.Run(ctx)
+		service.Run()
 	}()
 	serverError := make(chan error, 1)
 	go func() { serverError <- server.Serve(listener) }()

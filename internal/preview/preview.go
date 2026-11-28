@@ -44,8 +44,6 @@ var (
 	ErrImageNotFound = errors.New("image not found")
 	// ErrUnknownBranch is returned when no preview belongs to a branch.
 	ErrUnknownBranch = errors.New("no preview belongs to this branch")
-	// ErrBusy is returned when too many refreshes are waiting.
-	ErrBusy = errors.New("too many refreshes are waiting")
 	// ErrSourceUnavailable is returned when the repository cannot be read.
 	ErrSourceUnavailable = errors.New("the repository cannot be read")
 	// ErrNoAPIKey is returned by a Repository when there is no API key.
@@ -91,6 +89,12 @@ type Preview struct {
 	DeployedCommit string
 	DeployedAt     *time.Time
 	ResetRequested bool
+}
+
+// Available reports whether the preview serves requests, which can be true
+// after a failed update.
+func (p Preview) Available() bool {
+	return p.WebPort != 0 && p.Status != StatusRemoving
 }
 
 // ImageOutdated reports whether the application image states that it was built
@@ -199,8 +203,6 @@ type Repository interface {
 	Save(ctx context.Context, p Preview) error
 	SetResetRequested(ctx context.Context, name string, requested bool) error
 	Delete(ctx context.Context, name string) error
-	// Add creates a preview unless one of this name exists.
-	Add(ctx context.Context, p Preview) error
 
 	// APIKey returns ErrNoAPIKey if there is none.
 	APIKey(ctx context.Context) (APIKey, error)

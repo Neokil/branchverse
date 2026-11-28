@@ -15,8 +15,8 @@ Open questions go to [questions.md](questions.md); do not guess.
 - The frontend calls the API through `web/src/api` only.
 - Paths below `/api/hooks/` may be reachable without access control. Every
   handler there must check the API key; nothing else belongs below that prefix.
-- Operations on a preview go through `Service.apply` or `Service.retire`, which
-  hold its lock.
+- Deployments and removals (`internal/preview/deploy.go`) only run as tasks of
+  the preview queue, which runs one at a time per preview.
 - `internal/config/default.yaml` is the only definition of default settings.
 
 ## Generated files

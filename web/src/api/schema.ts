@@ -66,7 +66,7 @@ export interface paths {
     put?: never;
     /**
      * Deploy the previews of a branch now
-     * @description Meant for CI, after it has pushed an image. The repository is read and the previews of the branch are deployed in the background, without waiting for the next scheduled round. Data is kept. This is the only operation that needs the API key; a proxy may let it pass its own access control.
+     * @description Meant for CI, after it has pushed an image. The repository is read and the previews of the branch are deployed in the background, without waiting for the next scheduled sync. Data is kept. This is the only operation that needs the API key; a proxy may let it pass its own access control.
      */
     post: operations['refreshBranch'];
     delete?: never;
@@ -200,7 +200,6 @@ export interface components {
           | 'invalid_request'
           | 'unauthorized'
           | 'too_many_requests'
-          | 'busy'
           | 'logs_unavailable'
           | 'repository_unavailable'
           | 'unavailable'
@@ -350,7 +349,6 @@ export interface operations {
       429: components['responses']['Error'];
       500: components['responses']['Error'];
       502: components['responses']['Error'];
-      503: components['responses']['Error'];
     };
   };
   getApiKey: {
