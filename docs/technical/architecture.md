@@ -16,7 +16,7 @@ of it.
 | Package | Responsibility |
 | --- | --- |
 | `cmd/branchverse` | The `--config` argument, wiring, shutdown. |
-| `internal/preview` | Domain: which previews should exist, deployment, refresh, removal, reset, image cleanup, API key. |
+| `internal/preview` | Domain: which previews should exist, deployment, refresh, removal, user actions, image cleanup, API key. |
 | `internal/preview/storage` | SQLite repository and migrations. |
 | `internal/preview/httpapi` | The API in [`api/openapi.yaml`](../../api/openapi.yaml). |
 | `internal/stack` | Validation and rendering of Compose files. |
@@ -41,12 +41,12 @@ No preview publishes a port, so all of them can use the same one.
    `http://bv-<name>:8080`, which Docker resolves on the edge network.
 
 The request keeps its `Host` header and receives `X-Forwarded-*` headers.
-WebSocket upgrades are forwarded. An unknown name answers 404, a preview that has
-not started 503.
+WebSocket upgrades are forwarded. An unknown name answers 404; a preview that has
+not started or has been stopped answers 503.
 
 ## Syncing
 
-Every interval, and right after a reset request:
+Every interval:
 
 1. Read a snapshot from GitHub: open pull requests and what the persistent
    previews point to. On any error, stop: a missing pull request would delete
@@ -54,9 +54,10 @@ Every interval, and right after a reset request:
 2. Plan the targets: the persistent previews, then one per further branch with an
    open pull request.
 3. Queue the removal of every stored preview without a target.
-4. List new targets as pending and queue a deployment for each: read and render
-   the Compose file, pull the images that depend on the preview, `up --wait`,
-   connect to the edge network, read the revision label, record the result.
+4. List new targets as pending and queue a task for each. It deploys the preview:
+   read and render the Compose file, pull the images that depend on the preview,
+   `up --wait`, connect to the edge network, read the revision label, record the
+   result. A stopped preview is stopped again instead.
 
 A refresh request does steps 1, 2 and 4 for the targets of one branch.
 
@@ -64,13 +65,29 @@ At start, before the first sync, Branchverse reconnects to the edge networks of
 running previews, so that routes do not depend on GitHub. At most once an hour it
 deletes old unused images.
 
+## User actions
+
+An action is first stored on the preview, in the column `requested`, and then
+carried out by a task. It does not wait for a sync and, except for reading a new
+Compose file, does not need GitHub.
+
+| Action | Stored | The task |
+| --- | --- | --- |
+| Start | nothing | Deploys, which starts the containers. |
+| Stop | `stop`, until started | Runs `compose stop`; every sync repeats it. |
+| Restart | `restart`, until one attempt | Deploys with `--force-recreate`. |
+| Delete | `delete`, until removed | Removes containers, networks, volumes and the record. The next sync adds the preview anew. |
+
+A later action replaces an earlier one, except that a deletion cannot be undone.
+
 ## Queue
 
-Deployments and removals run in one queue:
+Everything that changes containers runs in one queue:
 
 - Tasks of one preview run one after another. At most eight tasks run at a time.
 - A task that has not started is replaced by the next one of the same preview, so
-  there is never more than one waiting per preview.
+  there is never more than one waiting per preview. A user action only adds a
+  task if none is waiting, because a waiting one reads the stored action too.
 - The repository is read by one caller at a time, and the result is queued before
   the next read. An older state can therefore not replace a newer one.
 
@@ -82,8 +99,8 @@ been pulled, Docker pulls it again when starting.
 
 SQLite with the tables `previews` and `api_key`, both owned by the preview domain.
 Writes are single statements, so no explicit transactions are needed.
-`reset_requested` is never overwritten by a state update, so a request made during
-a deployment is kept.
+`requested` is never overwritten by a state update, so an action chosen during a
+deployment is kept.
 
 ## Networking
 
@@ -104,7 +121,7 @@ they do not make containers a sandbox against a determined attacker.
 | Docker receives a minimal environment; interpolation is limited. | A Compose file cannot read secrets of the process. |
 | One edge network per preview. | Previews cannot reach each other. |
 | In a container, only connections to loopback or to an address of a network that existed at start are accepted. Preview networks never count. | Previews cannot call Branchverse and bypass the access control, also on networks joined later. |
-| Cross-origin protection on the API. | Pages on preview subdomains cannot reset data or manage the API key. |
+| Cross-origin protection on the API. | Pages on preview subdomains cannot control previews or manage the API key. |
 | Refresh needs an API key of 256 random bits; only its SHA-256 is stored, and wrong keys are limited. | The path may be exempt from access control. |
 | Configuration file readable by its owner only. | Protects the GitHub token. |
 | Scratch image, non-root user, read-only filesystem, no capabilities. | Small attack surface. |

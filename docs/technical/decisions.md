@@ -26,6 +26,10 @@
 | No read or write timeout on the server. | Previews may stream, upload or use websockets. | Header and idle timeouts, and per-request limits on the API. |
 | SQLite (pure Go driver). | One process, little data, static binary. | One instance only. |
 | Standard library GitHub client. | Few endpoints do not justify a dependency. | Pagination and limits are handled here. |
-| One queue for all deployments, in which only the newest state of a preview waits. | Syncs, refreshes and resets need no coordination, and a slow preview delays no other. | With eight slow deployments at once, the others wait. |
+| One queue for all deployments, in which only the newest state of a preview waits. | Syncs, refreshes and user actions need no coordination, and a slow preview delays no other. | With eight slow deployments at once, the others wait. |
+| Actions are stored on the preview before a task carries them out. | A sync cannot drop them, and an interrupted one is resumed. | An action takes effect after the running task of that preview. |
+| Delete replaces the data reset; the next sync creates the preview again. | One way to start from scratch. | The preview is gone for up to one interval. |
+| A stopped preview ignores new commits and images. | Stopping is a deliberate choice. | It stays stopped until started, deleted, or its branch needs no preview. |
+| Start and restart pull only the images that depend on the preview. | The same images as every sync; others stay as they are. | A new version of, say, a database image arrives only after deleting the preview and the image cleanup. |
 | TypeScript 7 checks the types; its compatibility package for TypeScript 6 serves the tools. | The type generator and linter need the old compiler API. | Two compilers are installed. |
 | Override the peer versions of the type generator and the accessibility lint plugin. | They work with TypeScript 6 and ESLint 10 but do not declare it. | Remove the overrides in `web/package.json` once they do. |

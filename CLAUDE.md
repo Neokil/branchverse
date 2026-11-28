@@ -1,7 +1,8 @@
 # Agent rules
 
 Follow [docs/technical/project-standard.md](docs/technical/project-standard.md).
-Open questions go to [questions.md](questions.md); do not guess.
+Do not guess: write open questions into `questions.md` in the repository root,
+and delete the file once all are answered and recorded in the docs.
 
 ## Boundaries
 
@@ -15,8 +16,9 @@ Open questions go to [questions.md](questions.md); do not guess.
 - The frontend calls the API through `web/src/api` only.
 - Paths below `/api/hooks/` may be reachable without access control. Every
   handler there must check the API key; nothing else belongs below that prefix.
-- Deployments and removals (`internal/preview/deploy.go`) only run as tasks of
-  the preview queue, which runs one at a time per preview.
+- Everything that changes containers (`internal/preview/deploy.go`) only runs as
+  a task of the preview queue, which runs one at a time per preview. User actions
+  are stored on the preview, and the task reads them there.
 - `internal/config/default.yaml` is the only definition of default settings.
 
 ## Generated files

@@ -42,7 +42,7 @@ github_api_url: https://api.github.com
 # How often the repository and the registry are checked.
 poll_interval: 60s
 
-# Limit for deploying or removing one preview.
+# Limit for deploying, stopping or removing one preview.
 deploy_timeout: 10m
 
 # Images that no container uses are deleted once they are older than this,

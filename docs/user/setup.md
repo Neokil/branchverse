@@ -106,7 +106,8 @@ Branchverse speaks plain HTTP. The proxy in front of it has to:
 2. Forward both to Branchverse and **keep the `Host` header**, which selects the
    preview.
 3. **Restrict access** on both names to the people who may use them. Whoever
-   reaches the overview can read logs, delete preview data and create API keys.
+   reaches the overview can read logs, stop and delete previews and create API
+   keys.
 4. Forward WebSocket upgrades, if your application uses them.
 
 If CI should [refresh previews](operations.md#refresh-from-ci), let the path

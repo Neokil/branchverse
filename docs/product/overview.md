@@ -32,8 +32,8 @@ and fewer than about ten open pull requests.
 | 5 | A new image or commit redeploys the preview and keeps its data. | Go, container |
 | 6 | Closing the pull request removes containers, networks and volumes. | Go, container |
 | 7 | Nothing is removed while GitHub cannot be read completely. | Go, browser |
-| 8 | The overview lists every preview with link, status, last update, logs and reset. | Frontend, browser |
-| 9 | A reset deletes the data of exactly one preview, after confirmation. | Go, browser, container |
+| 8 | The overview lists every preview with link, status, last update and logs. | Frontend, browser |
+| 9 | Deleting removes the data of exactly one preview, after confirmation, and the next sync creates it again from scratch if it is still wanted. | Go, frontend, browser, container |
 | 10 | A Compose file that could reach the host is rejected. | Go tests |
 | 11 | Previews cannot reach each other or Branchverse, or read its secrets. | Go, container |
 | 12 | State survives restarts and can be backed up and restored. | Go, container |
@@ -42,6 +42,8 @@ and fewer than about ten open pull requests.
 | 15 | The API key is generated, replaced and revoked on the overview page. | Go, frontend, browser |
 | 16 | If an image names its commit, the overview shows whether it is current. | Go, browser, container |
 | 17 | Old unused images are deleted. | Go, container |
+| 18 | A stopped preview stays stopped, also across new commits, until it is started. | Go, browser, container |
+| 19 | Start and restart deploy the newest image at once and keep the data; restart replaces the containers. | Go, frontend, browser, container |
 
 "Browser" means the Playwright tests, "container" the checks in
 `tests/container`.

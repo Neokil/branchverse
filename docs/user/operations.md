@@ -8,8 +8,9 @@
 | Deploying | The stack is being started. | Nothing. |
 | Running | The containers started. A message may report that the image could not be checked for updates. | |
 | Waiting | No release, no such branch, no Compose file, or the image is not pushed yet. | Check CI. It is retried automatically. |
-| Failed | The file was rejected, or pulling, starting or removing failed. | Read the message and the logs. It is retried every interval. |
-| Removing | The preview is no longer wanted. | Retried until Docker succeeds. |
+| Failed | The file was rejected, or pulling, starting, stopping or removing failed. | Read the message and the logs. It is retried every interval. |
+| Stopped | Someone stopped the preview. | Start it when it is needed. |
+| Removing | The preview was deleted or is no longer wanted. | Retried until Docker succeeds. |
 
 A name with a link serves requests, which can be true for a failed preview: when
 an update fails, containers that are already running may keep serving.
@@ -19,11 +20,31 @@ changed. "Source" is the commit in the repository. "Image" appears if the image
 has the label `org.opencontainers.image.revision`, and tells whether it was built
 from that commit.
 
+## Actions
+
+Every preview has these buttons on the overview page. They work at once, or after
+the deployment of that preview that is already running.
+
+| Button | Effect | Data |
+| --- | --- | --- |
+| Stop | Stops the containers. The preview stays stopped, also across new commits, images and restarts of Branchverse, until it is started or no longer wanted. | Kept |
+| Start | Starts a stopped preview with the newest image and the latest commit Branchverse has seen. | Kept |
+| Restart | Pulls the newest image and replaces all containers, even if nothing changed. | Kept |
+| Delete | After confirmation, removes containers, networks and volumes. If the branch or pull request still needs a preview, the next sync creates it again from scratch. | **Deleted** |
+
+Use **Delete** for a clean start, for example after a breaking change of the
+database. A persistent preview comes back the same way; to remove one for good,
+take it out of `persistent_branches`.
+
+Only images that use `${BRANCHVERSE_APP_IMAGE}` or `${BRANCHVERSE_TAG}` are pulled
+again. If a pull fails, a preview that ran before starts with the image it has,
+and a message says so. A restart of a preview that is waiting or has a rejected
+Compose file happens once it can be deployed.
+
 ## Timing
 
 Every interval, Branchverse reads the repository and queues every preview. Up to
-eight are deployed or removed at a time, each of them for at most
-`deploy_timeout`. A slow preview delays only itself, unless eight are slow at
+eight are worked on at a time, each of them for at most `deploy_timeout`. A slow preview delays only itself, unless eight are slow at
 once.
 
 ## Refresh from CI
@@ -44,7 +65,7 @@ CI can deploy a branch as soon as it has pushed the image.
 `branch` is the git branch name. `latest` and `edge` select these previews, and a
 push to the branch behind `edge` refreshes it too. The data of the preview is
 kept. Nothing happens to containers if neither the image nor the Compose file
-changed.
+changed. A stopped preview stays stopped.
 
 | Status | Meaning |
 | --- | --- |
@@ -58,12 +79,6 @@ changed.
 There is one key, which can refresh every preview. Generating a new one or
 revoking it stops the old one at once. Deployments that are waiting when
 Branchverse stops are dropped; the next sync catches up.
-
-## Reset
-
-"Reset data" removes the containers, networks and volumes of one preview and
-starts it again. For a preview that is waiting or has a rejected Compose file,
-the reset happens once it can be deployed.
 
 ## Health
 
@@ -143,5 +158,6 @@ Stopping or uninstalling Branchverse leaves previews running.
 | Pulling fails with `unauthorized` or `denied` | `config/docker/config.json`, and that user 65532 can read it. |
 | A preview waits although the image exists | The tag must equal the one in the message, and `image` must name the repository; a registry may answer "not found" for missing permissions. |
 | "Preview not reachable" (502) | The application must listen on `0.0.0.0` and on the port in `branchverse.port`. |
+| "Preview stopped" | Start it on the overview page. |
 | `all predefined address pools have been fully subnetted` | See [Docker networks](setup.md#docker-networks). |
 | The refresh request returns a login page | The proxy does not let `/api/hooks/` pass. |

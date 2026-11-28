@@ -1,8 +1,8 @@
 # Releases
 
 1. Make sure CI on `main` is green.
-2. Publish a GitHub release with a tag such as `v0.1.0`, or `v0.2.0-rc.1` marked
-   as a pre-release.
+2. Publish a GitHub release with a tag such as `v1.0.0`, or `v1.1.0-rc.1` marked
+   as a pre-release, and describe the changes in its notes.
 
 The `Release` workflow runs all CI jobs again and then publishes
 `<image>:<tag>` to Docker Hub for amd64 and arm64 with SBOM and provenance. A

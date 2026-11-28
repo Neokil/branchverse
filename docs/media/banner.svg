@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="480" viewBox="0 0 960 240" role="img" aria-label="Branchverse: branches that each end in their own world">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="1" stop-color="#1b1b45"/>
+    </linearGradient>
+    <radialGradient id="blue" cx="0.35" cy="0.35" r="0.75">
+      <stop offset="0" stop-color="#bfdbfe"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </radialGradient>
+    <radialGradient id="violet" cx="0.35" cy="0.35" r="0.75">
+      <stop offset="0" stop-color="#ddd6fe"/>
+      <stop offset="1" stop-color="#6d28d9"/>
+    </radialGradient>
+    <radialGradient id="teal" cx="0.35" cy="0.35" r="0.75">
+      <stop offset="0" stop-color="#ccfbf1"/>
+      <stop offset="1" stop-color="#0f766e"/>
+    </radialGradient>
+  </defs>
+  <rect width="960" height="240" rx="16" fill="url(#sky)"/>
+
+  <g fill="#e2e8f0">
+    <circle cx="70" cy="40" r="1.4" opacity="0.7"/>
+    <circle cx="190" cy="205" r="1" opacity="0.5"/>
+    <circle cx="330" cy="28" r="1" opacity="0.6"/>
+    <circle cx="455" cy="214" r="1.4" opacity="0.6"/>
+    <circle cx="560" cy="34" r="1" opacity="0.5"/>
+    <circle cx="640" cy="196" r="1" opacity="0.7"/>
+    <circle cx="735" cy="22" r="1.4" opacity="0.5"/>
+    <circle cx="922" cy="82" r="1" opacity="0.7"/>
+    <circle cx="930" cy="214" r="1.4" opacity="0.5"/>
+    <circle cx="820" cy="150" r="1" opacity="0.4"/>
+  </g>
+
+  <!-- A trunk with three branches, each ending in its own world. -->
+  <g fill="none" stroke-width="4" stroke-linecap="round">
+    <path d="M520 120 H885" stroke="#60a5fa"/>
+    <path d="M590 120 C640 120 640 58 690 58 H770" stroke="#a78bfa"/>
+    <path d="M650 120 C700 120 700 182 750 182 H830" stroke="#2dd4bf"/>
+  </g>
+  <g fill="#0b1020" stroke-width="3">
+    <circle cx="520" cy="120" r="7" stroke="#60a5fa"/>
+    <circle cx="590" cy="120" r="7" stroke="#60a5fa"/>
+    <circle cx="650" cy="120" r="7" stroke="#60a5fa"/>
+  </g>
+  <circle cx="885" cy="120" r="19" fill="url(#blue)"/>
+  <circle cx="782" cy="58" r="25" fill="url(#violet)"/>
+  <circle cx="842" cy="182" r="22" fill="url(#teal)"/>
+  <g fill="none" stroke="#e2e8f0" stroke-width="1.5" opacity="0.55">
+    <ellipse cx="782" cy="58" rx="40" ry="9" transform="rotate(-18 782 58)"/>
+    <ellipse cx="842" cy="182" rx="36" ry="8" transform="rotate(16 842 182)"/>
+  </g>
+
+  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <text x="60" y="122" font-size="58" font-weight="700" fill="#f8fafc">Branchverse</text>
+    <text x="62" y="160" font-size="20" fill="#a5b4fc">Every branch, its own universe.</text>
+  </g>
+</svg>

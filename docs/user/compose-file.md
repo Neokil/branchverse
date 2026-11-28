@@ -30,7 +30,8 @@ services:
     image: redis:8-alpine
 ```
 
-Images that use either variable are checked for updates on every sync.
+Images that use either variable are checked for updates on every sync and when a
+preview is started or restarted.
 
 ## Variables
 
@@ -78,10 +79,9 @@ Because only this one file is read from the repository, `build`, `env_file`,
 - Give long-running services `restart: unless-stopped`.
 - A service that runs once and exits, such as a migration job, should be
   referenced with `depends_on` and `condition: service_completed_successfully`.
-- Data lives in volumes. It survives new commits and images and is deleted by a
-  reset or when the preview is removed, for example because its pull request was
-  closed. Your application has to migrate its
-  own schema.
+- Data lives in volumes. It survives new commits, images, stops and restarts, and
+  is deleted when the preview is removed: by **Delete** or, for example, because
+  its pull request was closed. Your application has to migrate its own schema.
 - Resource limits are not enforced by Branchverse; set `mem_limit` and `cpus`.
 
 ## Preview names
