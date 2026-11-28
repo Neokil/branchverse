@@ -70,21 +70,45 @@ test('shows logs and is operable with the keyboard', async ({ page }) => {
   await expect(button).toBeFocused();
 });
 
-test('resets the data of one preview after confirmation', async ({ page }) => {
-  const reset = page.getByRole('button', { name: 'Reset data of feature-login' });
+test('stops, starts and restarts a preview', async ({ page }) => {
+  const feature = card(page, 'feature-login');
+  const called = (command: string) =>
+    new RegExp(`--project-name bv-feature-login .*${command}`).test(dockerCalls());
+
+  await page.getByRole('button', { name: 'Stop feature-login' }).click();
+  await expect(feature).toContainText('Stopped');
+  expect(called('stop')).toBe(true);
+  await expect(feature.getByRole('link', { name: 'feature-login' })).toHaveCount(0);
+  const stopped = await page.goto(`http://feature-login.localhost:${appPort}/`);
+  expect(stopped?.status()).toBe(503);
+  await expect(page.getByRole('heading', { name: 'Preview stopped' })).toBeVisible();
+  await page.goto('/');
+
+  await page.getByRole('button', { name: 'Start feature-login' }).click();
+  await expect(feature).toContainText('Running');
+
+  expect(called('--force-recreate')).toBe(false);
+  await page.getByRole('button', { name: 'Restart feature-login' }).click();
+  await expect.poll(() => called('--force-recreate')).toBe(true);
+  await expect(page.getByRole('button', { name: 'Restart feature-login' })).toBeEnabled();
+  await expect(feature).toContainText('Running');
+});
+
+test('deletes one preview after confirmation and creates it again', async ({ page }) => {
+  const button = page.getByRole('button', { name: 'Delete feature-login' });
   const removed = () => /--project-name bv-feature-login .*down --volumes/.test(dockerCalls());
 
-  await reset.click();
+  await button.click();
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   expect(removed()).toBe(false);
 
-  await reset.click();
-  await page.getByRole('button', { name: 'Delete data and redeploy' }).click();
+  await button.click();
+  await page.getByRole('button', { name: 'Delete preview' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect.poll(removed).toBe(true);
   await expect(card(page, 'feature-login')).toContainText('Running');
-  await expect(reset).toBeEnabled();
+  await expect(button).toBeEnabled();
   expect(dockerCalls()).not.toMatch(/--project-name bv-edge .*down/);
 });
 
@@ -158,12 +182,12 @@ test('manages the API key with which a branch is refreshed', async ({ page, requ
   expect((await refresh(key, 'feature/login')).status()).toBe(401);
 });
 
-test('refuses a reset sent by a preview', async ({ page }) => {
+test('refuses an action sent by a preview', async ({ page }) => {
   // A page on a preview subdomain stands in for malicious preview code.
   await page.goto(`http://noimage.localhost:${appPort}/`);
-  const sent = page.waitForResponse((response) => response.url().endsWith('/edge/reset'));
+  const sent = page.waitForResponse((response) => response.url().endsWith('/edge/delete'));
   await page.evaluate(async (port) => {
-    await fetch(`http://localhost:${port}/api/previews/edge/reset`, {
+    await fetch(`http://localhost:${port}/api/previews/edge/delete`, {
       method: 'POST',
       mode: 'no-cors',
     });

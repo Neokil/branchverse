@@ -75,6 +75,7 @@ type fakeEngine struct {
 	pullErr map[string]error
 	upErr   map[string]error
 	rmErr   map[string]error
+	stopErr map[string]error
 	imageID string
 	// revisions are the revision labels by image; revisionErr fails reading them.
 	revisions   map[string]string
@@ -125,12 +126,21 @@ func (f *fakeEngine) Pull(_ context.Context, project string, _ []string) error {
 	return f.pullErr[project]
 }
 
-func (f *fakeEngine) Up(_ context.Context, project string) error {
-	f.record("up", project)
+func (f *fakeEngine) Up(_ context.Context, project string, recreate bool) error {
+	if recreate {
+		f.record("recreate", project)
+	} else {
+		f.record("up", project)
+	}
 	if f.onUp != nil {
 		f.onUp(project)
 	}
 	return f.upErr[project]
+}
+
+func (f *fakeEngine) Stop(_ context.Context, project string) error {
+	f.record("stop", project)
+	return f.stopErr[project]
 }
 
 func (f *fakeEngine) Attach(_ context.Context, network string) error {
@@ -184,7 +194,10 @@ func newFixture(t *testing.T, change ...func(*preview.Config)) fixture {
 		Edge:         preview.Revision{Ref: "main", Commit: "e1"},
 		PullRequests: []preview.PullRequest{{Number: 1, Branch: "feat", Commit: "c1", Title: "Feature"}},
 	}}
-	engine := &fakeEngine{pullErr: map[string]error{}, upErr: map[string]error{}, rmErr: map[string]error{}, imageID: "img1"}
+	engine := &fakeEngine{
+		pullErr: map[string]error{}, upErr: map[string]error{}, rmErr: map[string]error{},
+		stopErr: map[string]error{}, imageID: "img1",
+	}
 	config := preview.Config{
 		Domain: "example.com", PublicScheme: "https", ComposeFile: "compose.preview.yml",
 		Persistent: preview.Persistent{Latest: true, Edge: true}, Image: "acme/app",

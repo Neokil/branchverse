@@ -130,13 +130,27 @@ func isMissingImage(message string) bool {
 }
 
 // Up implements preview.Engine.
-func (e *Engine) Up(ctx context.Context, project string) error {
+func (e *Engine) Up(ctx context.Context, project string, recreate bool) error {
 	args, err := e.composeArgs(project)
 	if err != nil {
 		return err
 	}
-	_, err = e.run(ctx, append(args, "up", "--detach", "--no-build", "--remove-orphans",
-		"--wait", "--wait-timeout", strconv.Itoa(int(startupTimeout.Seconds())))...)
+	args = append(args, "up", "--detach", "--no-build", "--remove-orphans",
+		"--wait", "--wait-timeout", strconv.Itoa(int(startupTimeout.Seconds())))
+	if recreate {
+		args = append(args, "--force-recreate")
+	}
+	_, err = e.run(ctx, args...)
+	return err
+}
+
+// Stop implements preview.Engine.
+func (e *Engine) Stop(ctx context.Context, project string) error {
+	args, err := e.composeArgs(project)
+	if err != nil {
+		return err
+	}
+	_, err = e.run(ctx, append(args, "stop")...)
 	return err
 }
 

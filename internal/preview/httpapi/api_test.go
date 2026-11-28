@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,12 +24,12 @@ import (
 )
 
 type fakePreviews struct {
-	previews []preview.Preview
-	state    preview.SyncState
-	listErr  error
-	resetErr error
-	logsErr  error
-	block    chan struct{}
+	previews   []preview.Preview
+	state      preview.SyncState
+	listErr    error
+	requestErr error
+	logsErr    error
+	block      chan struct{}
 
 	authErr    error
 	refreshErr error
@@ -36,7 +37,7 @@ type fakePreviews struct {
 	key        *preview.APIKey
 
 	mu        sync.Mutex
-	resets    []string
+	requests  []string
 	tail      int
 	refreshed []string
 	revoked   int
@@ -67,11 +68,11 @@ func (f *fakePreviews) RevokeAPIKey(context.Context) error {
 
 func (f *fakePreviews) List(context.Context) ([]preview.Preview, error) { return f.previews, f.listErr }
 
-func (f *fakePreviews) RequestReset(_ context.Context, name string) error {
+func (f *fakePreviews) Request(_ context.Context, name string, action preview.Action) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.resets = append(f.resets, name)
-	return f.resetErr
+	f.requests = append(f.requests, string(action)+" "+name)
+	return f.requestErr
 }
 
 func (f *fakePreviews) Logs(_ context.Context, _ string, tail int) (string, error) {
@@ -176,32 +177,39 @@ func TestList(t *testing.T) {
 		`"code":"internal"`)
 }
 
-func TestReset(t *testing.T) {
+func TestActions(t *testing.T) {
 	router := contract(t)
 	previews := &fakePreviews{}
 	h := handler(previews)
 
-	expect(t, call(t, router, h, http.MethodPost, "/api/previews/feat/reset"), 202)
-	expect(t, call(t, router, h, http.MethodPost, "/api/previews/feat/reset", "Sec-Fetch-Site", "same-origin"), 202)
-	if len(previews.resets) != 2 || previews.resets[0] != "feat" {
-		t.Fatalf("resets = %v", previews.resets)
+	want := []string{"start feat", "stop feat", "restart feat", "delete feat"}
+	for _, action := range []string{"start", "stop", "restart", "delete"} {
+		expect(t, call(t, router, h, http.MethodPost, "/api/previews/feat/"+action), 202)
 	}
+	if !slices.Equal(previews.requests, want) {
+		t.Fatalf("requests = %v, want %v", previews.requests, want)
+	}
+	expect(t, call(t, router, h, http.MethodPost, "/api/previews/feat/delete", "Sec-Fetch-Site", "same-origin"), 202)
 
 	// Code running in a preview is on a sibling subdomain: same site, other origin.
+	previews.requests = nil
 	for _, headers := range [][]string{
 		{"Sec-Fetch-Site", "same-site"},
 		{"Sec-Fetch-Site", "cross-site"},
 		{"Origin", "https://feat.example.com"},
 	} {
-		expect(t, call(t, router, h, http.MethodPost, "/api/previews/feat/reset", headers...), 403)
+		expect(t, call(t, router, h, http.MethodPost, "/api/previews/feat/delete", headers...), 403)
 	}
-	if len(previews.resets) != 2 {
-		t.Errorf("a cross-origin request was executed: %v", previews.resets)
+	unknown := httptest.NewRecorder()
+	h.ServeHTTP(unknown, httptest.NewRequest(http.MethodPost, "/api/previews/feat/explode", nil))
+	expect(t, unknown, 404, `"not_found"`)
+	if len(previews.requests) != 0 {
+		t.Errorf("a refused request was executed: %v", previews.requests)
 	}
 
 	for err, status := range map[error]int{preview.ErrNotFound: 404, preview.ErrRemoving: 409, errors.New("x"): 500} {
-		previews.resetErr = err
-		expect(t, call(t, router, h, http.MethodPost, "/api/previews/feat/reset"), status, `"code"`)
+		previews.requestErr = err
+		expect(t, call(t, router, h, http.MethodPost, "/api/previews/feat/stop"), status, `"code"`)
 	}
 }
 

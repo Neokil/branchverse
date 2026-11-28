@@ -49,6 +49,15 @@ func (q *Queries) AddPreview(ctx context.Context, arg AddPreviewParams) error {
 	return err
 }
 
+const completeRestart = `-- name: CompleteRestart :exec
+UPDATE previews SET requested = '' WHERE name = ? AND requested = 'restart'
+`
+
+func (q *Queries) CompleteRestart(ctx context.Context, name string) error {
+	_, err := q.db.ExecContext(ctx, completeRestart, name)
+	return err
+}
+
 const deletePreview = `-- name: DeletePreview :exec
 DELETE FROM previews WHERE name = ?
 `
@@ -59,7 +68,7 @@ func (q *Queries) DeletePreview(ctx context.Context, name string) error {
 }
 
 const getPreview = `-- name: GetPreview :one
-SELECT name, kind, ref, tag, commit_sha, pull_request, title, waiting, "conflict", status, message, web_port, image_id, deployed_commit, deployed_at_ms, reset_requested, image_revision FROM previews WHERE name = ?
+SELECT name, kind, ref, tag, commit_sha, pull_request, title, waiting, "conflict", status, message, web_port, image_id, deployed_commit, deployed_at_ms, image_revision, requested FROM previews WHERE name = ?
 `
 
 func (q *Queries) GetPreview(ctx context.Context, name string) (Preview, error) {
@@ -81,14 +90,14 @@ func (q *Queries) GetPreview(ctx context.Context, name string) (Preview, error) 
 		&i.ImageID,
 		&i.DeployedCommit,
 		&i.DeployedAtMs,
-		&i.ResetRequested,
 		&i.ImageRevision,
+		&i.Requested,
 	)
 	return i, err
 }
 
 const listPreviews = `-- name: ListPreviews :many
-SELECT name, kind, ref, tag, commit_sha, pull_request, title, waiting, "conflict", status, message, web_port, image_id, deployed_commit, deployed_at_ms, reset_requested, image_revision FROM previews ORDER BY name
+SELECT name, kind, ref, tag, commit_sha, pull_request, title, waiting, "conflict", status, message, web_port, image_id, deployed_commit, deployed_at_ms, image_revision, requested FROM previews ORDER BY name
 `
 
 func (q *Queries) ListPreviews(ctx context.Context) ([]Preview, error) {
@@ -116,8 +125,8 @@ func (q *Queries) ListPreviews(ctx context.Context) ([]Preview, error) {
 			&i.ImageID,
 			&i.DeployedCommit,
 			&i.DeployedAtMs,
-			&i.ResetRequested,
 			&i.ImageRevision,
+			&i.Requested,
 		); err != nil {
 			return nil, err
 		}
@@ -132,17 +141,17 @@ func (q *Queries) ListPreviews(ctx context.Context) ([]Preview, error) {
 	return items, nil
 }
 
-const setResetRequested = `-- name: SetResetRequested :execrows
-UPDATE previews SET reset_requested = ? WHERE name = ?
+const setRequested = `-- name: SetRequested :execrows
+UPDATE previews SET requested = ? WHERE name = ?
 `
 
-type SetResetRequestedParams struct {
-	ResetRequested bool
-	Name           string
+type SetRequestedParams struct {
+	Requested string
+	Name      string
 }
 
-func (q *Queries) SetResetRequested(ctx context.Context, arg SetResetRequestedParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setResetRequested, arg.ResetRequested, arg.Name)
+func (q *Queries) SetRequested(ctx context.Context, arg SetRequestedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setRequested, arg.Requested, arg.Name)
 	if err != nil {
 		return 0, err
 	}
@@ -152,9 +161,9 @@ func (q *Queries) SetResetRequested(ctx context.Context, arg SetResetRequestedPa
 const upsertPreview = `-- name: UpsertPreview :exec
 INSERT INTO previews (
     name, kind, ref, tag, commit_sha, pull_request, title, waiting, conflict,
-    status, message, web_port, image_id, image_revision, deployed_commit, deployed_at_ms, reset_requested
+    status, message, web_port, image_id, image_revision, deployed_commit, deployed_at_ms
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 ON CONFLICT (name) DO UPDATE SET
     kind            = excluded.kind,
@@ -191,10 +200,9 @@ type UpsertPreviewParams struct {
 	ImageRevision  string
 	DeployedCommit string
 	DeployedAtMs   sql.NullInt64
-	ResetRequested bool
 }
 
-// reset_requested is deliberately not updated here.
+// requested is deliberately not written here.
 func (q *Queries) UpsertPreview(ctx context.Context, arg UpsertPreviewParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPreview,
 		arg.Name,
@@ -213,7 +221,6 @@ func (q *Queries) UpsertPreview(ctx context.Context, arg UpsertPreviewParams) er
 		arg.ImageRevision,
 		arg.DeployedCommit,
 		arg.DeployedAtMs,
-		arg.ResetRequested,
 	)
 	return err
 }

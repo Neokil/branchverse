@@ -26,7 +26,7 @@ const (
 // Previews is what the API needs from the preview service.
 type Previews interface {
 	List(ctx context.Context) ([]preview.Preview, error)
-	RequestReset(ctx context.Context, name string) error
+	Request(ctx context.Context, name string, action preview.Action) error
 	Logs(ctx context.Context, name string, tail int) (string, error)
 	URL(name string) string
 	SyncState() preview.SyncState
@@ -71,7 +71,7 @@ type previewResponse struct {
 	Status         preview.Status       `json:"status"`
 	Message        string               `json:"message"`
 	Available      bool                 `json:"available"`
-	ResetPending   bool                 `json:"resetPending"`
+	Requested      preview.Action       `json:"requested"`
 	Commit         string               `json:"commit"`
 	DeployedCommit string               `json:"deployedCommit"`
 	ImageRevision  string               `json:"imageRevision"`
@@ -126,7 +126,11 @@ func New(options Options) http.Handler {
 	a := &api{options: options, logSlots: make(chan struct{}, maxLogRequests)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/previews", a.list)
-	mux.HandleFunc("POST /api/previews/{name}/reset", a.reset)
+	for _, action := range []preview.Action{
+		preview.ActionStart, preview.ActionStop, preview.ActionRestart, preview.ActionDelete,
+	} {
+		mux.HandleFunc("POST /api/previews/{name}/"+string(action), a.request(action))
+	}
 	mux.HandleFunc("GET /api/previews/{name}/logs", a.logs)
 	mux.HandleFunc("POST /api/hooks/refresh", a.refresh)
 	mux.HandleFunc("GET /api/api-key", a.apiKey)
@@ -163,8 +167,7 @@ func (a *api) list(w http.ResponseWriter, r *http.Request) {
 		item := previewResponse{
 			Name: p.Name, Kind: p.Kind, Ref: p.Ref, ImageTag: p.Tag, URL: a.options.Previews.URL(p.Name),
 			Status: p.Status, Message: p.Message,
-			Available:    p.Available(),
-			ResetPending: p.ResetRequested, Commit: p.Commit, DeployedCommit: p.DeployedCommit,
+			Available: p.Available(), Requested: p.Requested, Commit: p.Commit, DeployedCommit: p.DeployedCommit,
 			DeployedAt: p.DeployedAt, ImageRevision: p.ImageRevision, ImageOutdated: p.ImageOutdated(),
 		}
 		if p.PullRequest != 0 {
@@ -178,17 +181,21 @@ func (a *api) list(w http.ResponseWriter, r *http.Request) {
 	a.respond(w, http.StatusOK, response)
 }
 
-func (a *api) reset(w http.ResponseWriter, r *http.Request) {
-	switch err := a.options.Previews.RequestReset(r.Context(), r.PathValue("name")); {
-	case errors.Is(err, preview.ErrNotFound):
-		a.notFound(w)
-	case errors.Is(err, preview.ErrRemoving):
-		a.fail(w, http.StatusConflict, "removing", "The preview is being removed.")
-	case err != nil:
-		a.internal(w, "request reset", err)
-	default:
-		a.options.Logger.Info("reset requested", "preview", r.PathValue("name"))
-		w.WriteHeader(http.StatusAccepted)
+// request handles what a user asks to do with a preview.
+func (a *api) request(action preview.Action) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		switch err := a.options.Previews.Request(r.Context(), name, action); {
+		case errors.Is(err, preview.ErrNotFound):
+			a.notFound(w)
+		case errors.Is(err, preview.ErrRemoving):
+			a.fail(w, http.StatusConflict, "removing", "The preview is being removed.")
+		case err != nil:
+			a.internal(w, "request "+string(action), err)
+		default:
+			a.options.Logger.Info("action requested", "preview", name, "action", action)
+			w.WriteHeader(http.StatusAccepted)
+		}
 	}
 }
 

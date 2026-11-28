@@ -62,7 +62,7 @@ func TestEngine(t *testing.T) {
 		if err := engine.Pull(ctx, "bv-app", []string{"web", "worker"}); err != nil {
 			t.Fatalf("Pull: %v", err)
 		}
-		if err := engine.Up(ctx, "bv-app"); err != nil {
+		if err := engine.Up(ctx, "bv-app", false); err != nil {
 			t.Fatalf("Up: %v", err)
 		}
 		// The fake reports that the network is already connected.
@@ -87,6 +87,31 @@ func TestEngine(t *testing.T) {
 			}
 			if strings.Contains(recorded[i], "GITHUB_TOKEN") {
 				t.Errorf("secrets leaked into the Docker environment: %q", recorded[i])
+			}
+		}
+	})
+
+	t.Run("stop and recreate", func(t *testing.T) {
+		if err := engine.Stop(ctx, "bv-app"); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		if err := engine.Up(ctx, "bv-app", true); err != nil {
+			t.Fatalf("Up: %v", err)
+		}
+		// A preview that never started has no model.
+		if err := engine.Stop(ctx, "bv-new"); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		recorded := calls(t, binary)
+		prefix := "compose --ansi never --project-name bv-app --project-directory " +
+			filepath.Dir(file) + " --file " + file + " "
+		for i, want := range []string{
+			prefix + "stop\t",
+			prefix + "up --detach --no-build --remove-orphans --wait --wait-timeout 300 --force-recreate\t",
+			"compose --ansi never --project-name bv-new stop\t",
+		} {
+			if !strings.HasPrefix(recorded[i], want) {
+				t.Errorf("call %d = %q, want prefix %q", i, recorded[i], want)
 			}
 		}
 	})
@@ -146,7 +171,7 @@ func TestEngine(t *testing.T) {
 		if err := engine.Pull(ctx, "bv-noimage", nil); !errors.Is(err, preview.ErrImageNotFound) {
 			t.Errorf("Pull = %v, want ErrImageNotFound", err)
 		}
-		if err := engine.Up(ctx, "bv-broken"); err == nil || !strings.Contains(err.Error(), "unhealthy") {
+		if err := engine.Up(ctx, "bv-broken", false); err == nil || !strings.Contains(err.Error(), "unhealthy") {
 			t.Errorf("Up = %v", err)
 		}
 		if err := engine.Write("bv-slowrm", []byte("{}")); err != nil {
@@ -160,7 +185,7 @@ func TestEngine(t *testing.T) {
 		}
 		cancelled, cancel := context.WithCancel(ctx)
 		cancel()
-		if err := engine.Up(cancelled, "bv-app"); !errors.Is(err, context.Canceled) {
+		if err := engine.Up(cancelled, "bv-app", false); !errors.Is(err, context.Canceled) {
 			t.Errorf("Up with cancelled context = %v", err)
 		}
 	})

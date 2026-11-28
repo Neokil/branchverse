@@ -124,13 +124,13 @@ describe('PreviewDashboard', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('GitHub rate limit exceeded');
   });
 
-  it('resets only after confirmation', async () => {
+  it('deletes only after confirmation', async () => {
     const requests = stubApi((_, method) =>
       method === 'POST' ? new Response(null, { status: 202 }) : json(overview()),
     );
     const user = userEvent.setup();
     render(<PreviewDashboard />);
-    const open = await screen.findByRole('button', { name: 'Reset data of feature-login' });
+    const open = await screen.findByRole('button', { name: 'Delete feature-login' });
 
     await user.click(open);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -139,14 +139,14 @@ describe('PreviewDashboard', () => {
     expect(open).toHaveFocus();
 
     await user.click(open);
-    await user.click(screen.getByRole('button', { name: 'Delete data and redeploy' }));
+    await user.click(screen.getByRole('button', { name: 'Delete preview' }));
     await vi.waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
-    expect(requests).toContain('POST /api/previews/feature-login/reset');
+    expect(requests).toContain('POST /api/previews/feature-login/delete');
   });
 
-  it('keeps the dialog open when a reset fails', async () => {
+  it('keeps the dialog open when a deletion fails', async () => {
     stubApi((_, method) =>
       method === 'POST'
         ? json({ error: { code: 'removing', message: 'The preview is being removed.' } }, 409)
@@ -154,23 +154,74 @@ describe('PreviewDashboard', () => {
     );
     const user = userEvent.setup();
     render(<PreviewDashboard />);
-    await user.click(await screen.findByRole('button', { name: 'Reset data of feature-login' }));
-    await user.click(screen.getByRole('button', { name: 'Delete data and redeploy' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete feature-login' }));
+    await user.click(screen.getByRole('button', { name: 'Delete preview' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('being removed');
-    expect(screen.getByRole('button', { name: 'Delete data and redeploy' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Delete preview' })).toBeEnabled();
+  });
+
+  it('stops, starts and restarts without confirmation', async () => {
+    let current = preview();
+    const requests = stubApi((path, method) => {
+      if (method !== 'POST') return json(overview({ previews: [current] }));
+      current = path.endsWith('/stop')
+        ? preview({ status: 'stopped', requested: 'stop', available: false })
+        : preview();
+      return new Response(null, { status: 202 });
+    });
+    const user = userEvent.setup();
+    render(<PreviewDashboard />);
+
+    await user.click(await screen.findByRole('button', { name: 'Stop feature-login' }));
+    const start = await screen.findByRole('button', { name: 'Start feature-login' });
+    expect(await card('feature-login')).toHaveTextContent('Stopped');
+    expect(screen.queryByRole('button', { name: 'Restart feature-login' })).not.toBeInTheDocument();
+
+    await user.click(start);
+    await user.click(await screen.findByRole('button', { name: 'Restart feature-login' }));
+    await vi.waitFor(() => {
+      expect(requests.filter((r) => r.startsWith('POST'))).toEqual(
+        ['stop', 'start', 'restart'].map((action) => `POST /api/previews/feature-login/${action}`),
+      );
+    });
+  });
+
+  it('shows why an action failed', async () => {
+    stubApi((_, method) =>
+      method === 'POST'
+        ? json({ error: { code: 'internal', message: 'Database unavailable.' } }, 500)
+        : json(overview()),
+    );
+    render(<PreviewDashboard />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop feature-login' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Database unavailable.');
+    expect(screen.getByRole('button', { name: 'Stop feature-login' })).toBeEnabled();
   });
 
   it.each([
-    ['removing', false],
-    ['running', true],
-  ] as const)('disables reset while %s (pending: %s)', async (status, resetPending) => {
-    stubApi(() => json(overview({ previews: [preview({ status, resetPending })] })));
+    [{ requested: 'restart' }, 'A restart is pending.'],
+    [{ requested: 'stop' }, 'Stopping is pending.'],
+    [{ requested: 'delete' }, 'Deletion is pending.'],
+  ] as const)('says what is pending: %o', async (state, message) => {
+    stubApi(() => json(overview({ previews: [preview(state)] })));
     render(<PreviewDashboard />);
-    expect(
-      await screen.findByRole('button', { name: 'Reset data of feature-login' }),
-    ).toBeDisabled();
+    expect(await card('feature-login')).toHaveTextContent(message);
   });
+
+  it.each([[{ status: 'removing' }], [{ requested: 'delete' }]] as const)(
+    'offers no changes to a preview that is going away: %o',
+    async (state) => {
+      stubApi(() => json(overview({ previews: [preview(state)] })));
+      render(<PreviewDashboard />);
+      for (const action of ['Stop', 'Restart', 'Delete']) {
+        expect(
+          await screen.findByRole('button', { name: `${action} feature-login` }),
+        ).toBeDisabled();
+      }
+    },
+  );
 
   it('shows logs, with retry after a failure', async () => {
     let failing = true;

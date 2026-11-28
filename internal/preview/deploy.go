@@ -18,7 +18,8 @@ var commitPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
 // The functions in this file change previews. They only run in the queue, which
 // lets one of them at a time work on a preview.
 
-// apply brings one preview in line with its target.
+// apply brings one preview in line with its target and with what a user asked
+// for.
 func (s *Service) apply(target Target) {
 	if s.ctx.Err() != nil {
 		return
@@ -28,44 +29,82 @@ func (s *Service) apply(target Target) {
 		s.logger.Error("read preview", "preview", target.Name, "error", err)
 		return
 	}
-	if err != nil || p.Commit != target.Commit || p.Status == StatusRemoving {
-		p.Status, p.Message = StatusPending, ""
-	}
+	changed := err != nil || p.Commit != target.Commit
 	p.Target = target
-	if err := s.repo.Save(s.ctx, p); err != nil {
-		s.logger.Error("save preview", "preview", p.Name, "error", err)
-		return
-	}
 	ctx, cancel := context.WithTimeout(s.ctx, s.config.DeployTimeout)
 	defer cancel()
-	status, message := s.deploy(ctx, &p)
-	s.record(&p, status, message)
+
+	switch p.Requested {
+	case ActionDelete:
+		s.remove(ctx, &p)
+	case ActionStop:
+		s.stop(ctx, &p)
+	default:
+		if changed || p.Status == StatusRemoving || p.Status == StatusStopped {
+			p.Status, p.Message = StatusPending, ""
+		}
+		if err := s.repo.Save(s.ctx, p); err != nil {
+			s.logger.Error("save preview", "preview", p.Name, "error", err)
+			return
+		}
+		status, message := s.deploy(ctx, &p)
+		s.record(&p, status, message)
+	}
+}
+
+// resume applies a request to a preview without waiting for a sync, using the
+// target it already has.
+func (s *Service) resume(name string) {
+	p, ok := s.find(name)
+	// Only a sync knows whether a preview that is going away is wanted again.
+	if ok && (p.Status != StatusRemoving || p.Requested == ActionDelete) {
+		s.apply(p.Target)
+	}
 }
 
 // retire removes a preview that is no longer wanted.
 func (s *Service) retire(name string) {
+	if p, ok := s.find(name); ok {
+		ctx, cancel := context.WithTimeout(s.ctx, s.config.DeployTimeout)
+		defer cancel()
+		s.remove(ctx, &p)
+	}
+}
+
+// find reads a preview for a task, which has nothing to do without one.
+func (s *Service) find(name string) (Preview, bool) {
 	if s.ctx.Err() != nil {
-		return
+		return Preview{}, false
 	}
 	p, err := s.repo.Get(s.ctx, name)
-	if err != nil {
-		if !errors.Is(err, ErrNotFound) {
-			s.logger.Error("read preview", "preview", name, "error", err)
-		}
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		s.logger.Error("read preview", "preview", name, "error", err)
+	}
+	return p, err == nil
+}
+
+// remove deletes the containers, data and record of a preview.
+func (s *Service) remove(ctx context.Context, p *Preview) {
+	s.record(p, StatusRemoving, "")
+	if err := s.engine.Remove(ctx, Project(p.Name), edgeNetwork(p.Name)); err != nil {
+		s.record(p, StatusRemoving, "Removal failed and will be retried: "+err.Error())
 		return
 	}
-	s.record(&p, StatusRemoving, "")
-	ctx, cancel := context.WithTimeout(s.ctx, s.config.DeployTimeout)
-	defer cancel()
-	if err := s.engine.Remove(ctx, Project(name), edgeNetwork(name)); err != nil {
-		s.record(&p, StatusRemoving, "Removal failed and will be retried: "+err.Error())
+	if err := s.repo.Delete(s.ctx, p.Name); err != nil {
+		s.logger.Error("delete preview", "preview", p.Name, "error", err)
 		return
 	}
-	if err := s.repo.Delete(s.ctx, name); err != nil {
-		s.logger.Error("delete preview", "preview", name, "error", err)
+	s.logger.Info("preview removed", "preview", p.Name)
+}
+
+// stop stops the containers of a preview. Every sync repeats it, so containers
+// that came back, for example after a restart of Docker, are stopped again.
+func (s *Service) stop(ctx context.Context, p *Preview) {
+	if err := s.engine.Stop(ctx, Project(p.Name)); err != nil {
+		s.record(p, StatusFailed, "Stopping failed and will be retried: "+err.Error())
 		return
 	}
-	s.logger.Info("preview removed", "preview", name)
+	s.record(p, StatusStopped, "")
 }
 
 // deploy starts or updates the containers of a preview and returns the
@@ -92,13 +131,8 @@ func (s *Service) deploy(ctx context.Context, p *Preview) (Status, string) {
 		return StatusFailed, fmt.Sprintf("Invalid %s: %v", file, err)
 	}
 
-	if p.ResetRequested || p.Status == StatusPending {
+	if p.Requested == ActionRestart || p.Status == StatusPending {
 		s.record(p, StatusDeploying, "")
-	}
-	if p.ResetRequested {
-		if err := s.reset(ctx, p); err != nil {
-			return StatusFailed, "Reset failed: " + err.Error()
-		}
 	}
 
 	project := Project(p.Name)
@@ -115,7 +149,7 @@ func (s *Service) deploy(ctx context.Context, p *Preview) (Status, string) {
 	if p.Status == StatusWaiting {
 		s.record(p, StatusDeploying, "")
 	}
-	if err := s.engine.Up(ctx, project); err != nil {
+	if err := s.up(ctx, p); err != nil {
 		return StatusFailed, "Starting failed: " + err.Error()
 	}
 	if err := s.engine.Attach(ctx, edgeNetwork(p.Name)); err != nil {
@@ -140,6 +174,21 @@ func (s *Service) deploy(ctx context.Context, p *Preview) (Status, string) {
 	return StatusRunning, ""
 }
 
+// up starts the containers of a preview and replaces all of them if a restart
+// was requested.
+func (s *Service) up(ctx context.Context, p *Preview) error {
+	restart := p.Requested == ActionRestart
+	err := s.engine.Up(ctx, Project(p.Name), restart)
+	// One attempt completes a restart: later syncs must not replace the
+	// containers again and again. An interrupted attempt does not count.
+	if restart && s.ctx.Err() == nil {
+		if err := s.repo.CompleteRestart(s.ctx, p.Name); err != nil {
+			s.logger.Error("complete restart", "preview", p.Name, "error", err)
+		}
+	}
+	return err
+}
+
 // render turns the Compose file of the repository into the model to execute.
 func (s *Service) render(raw []byte, target Target, image string) (stack.Stack, error) {
 	return stack.Render(raw, stack.Options{
@@ -153,20 +202,6 @@ func (s *Service) render(raw []byte, target Target, image string) (stack.Stack, 
 		Alias:       Project(target.Name),
 		EdgeNetwork: edgeNetwork(target.Name),
 	})
-}
-
-// reset removes the stack of a preview including its data.
-func (s *Service) reset(ctx context.Context, p *Preview) error {
-	if err := s.engine.Remove(ctx, Project(p.Name), edgeNetwork(p.Name)); err != nil {
-		return err
-	}
-	p.WebPort, p.ImageID, p.ImageRevision, p.DeployedCommit, p.DeployedAt = 0, "", "", "", nil
-	s.record(p, StatusDeploying, "")
-	if err := s.repo.SetResetRequested(ctx, p.Name, false); err != nil {
-		return fmt.Errorf("clear reset request: %w", err)
-	}
-	p.ResetRequested = false
-	return nil
 }
 
 // imageRevision reads which commit the application image was built from. The

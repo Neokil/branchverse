@@ -20,7 +20,8 @@ import (
 // Upstreams finds the preview behind a subdomain.
 type Upstreams interface {
 	// Upstream returns an empty address while a preview cannot serve requests,
-	// and preview.ErrNotFound for unknown names.
+	// preview.ErrStopped for one that a user stopped, and preview.ErrNotFound
+	// for unknown names.
 	Upstream(ctx context.Context, name string) (string, error)
 }
 
@@ -96,6 +97,9 @@ func (g *gateway) servePreview(w http.ResponseWriter, r *http.Request, name stri
 	case errors.Is(err, preview.ErrNotFound):
 		g.page(w, http.StatusNotFound, "No such preview",
 			"There is no preview named "+name+". Its pull request may have been closed.", false)
+	case errors.Is(err, preview.ErrStopped):
+		g.page(w, http.StatusServiceUnavailable, "Preview stopped",
+			"The preview "+name+" has been stopped. Start it on the overview page.", false)
 	case err != nil:
 		g.options.Logger.Error("look up preview", "preview", name, "error", err)
 		g.page(w, http.StatusInternalServerError, "Something went wrong", "The preview could not be looked up.", false)

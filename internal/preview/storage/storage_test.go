@@ -69,25 +69,42 @@ func TestSaveGetListDelete(t *testing.T) {
 	}
 }
 
-func TestSaveKeepsResetRequest(t *testing.T) {
+func TestSaveKeepsTheRequest(t *testing.T) {
 	ctx := context.Background()
 	store := open(t, filepath.Join(t.TempDir(), "test.db"))
 	p := sample()
 	if err := store.Save(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetResetRequested(ctx, p.Name, true); err != nil {
+	requested := func() preview.Action {
+		got, err := store.Get(ctx, p.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Requested
+	}
+	if err := store.SetRequested(ctx, p.Name, preview.ActionStop); err != nil {
 		t.Fatal(err)
 	}
 	// A deployment that started before the request saves its stale copy.
 	if err := store.Save(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := store.Get(ctx, p.Name); !got.ResetRequested {
-		t.Error("Save discarded the reset request")
+	if got := requested(); got != preview.ActionStop {
+		t.Errorf("after Save, requested = %q", got)
 	}
-	if err := store.SetResetRequested(ctx, "missing", true); !errors.Is(err, preview.ErrNotFound) {
-		t.Errorf("SetResetRequested(missing) = %v, want ErrNotFound", err)
+	// Completing a restart leaves anything else alone.
+	if err := store.CompleteRestart(ctx, p.Name); err != nil || requested() != preview.ActionStop {
+		t.Errorf("CompleteRestart = %v, requested = %q", err, requested())
+	}
+	if err := store.SetRequested(ctx, p.Name, preview.ActionRestart); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CompleteRestart(ctx, p.Name); err != nil || requested() != preview.ActionNone {
+		t.Errorf("CompleteRestart = %v, requested = %q", err, requested())
+	}
+	if err := store.SetRequested(ctx, "missing", preview.ActionStop); !errors.Is(err, preview.ErrNotFound) {
+		t.Errorf("SetRequested(missing) = %v, want ErrNotFound", err)
 	}
 }
 

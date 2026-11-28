@@ -214,8 +214,9 @@ func TestClosedPullRequestIsRemoved(t *testing.T) {
 	if got := f.upstream(t, "feat"); got != "" {
 		t.Errorf("a preview being removed must not be routed, got %q", got)
 	}
-	if err := f.service.RequestReset(context.Background(), "feat"); !errors.Is(err, preview.ErrRemoving) {
-		t.Errorf("RequestReset = %v, want ErrRemoving", err)
+	err := f.service.Request(context.Background(), "feat", preview.ActionRestart)
+	if !errors.Is(err, preview.ErrRemoving) {
+		t.Errorf("Request = %v, want ErrRemoving", err)
 	}
 
 	delete(f.engine.rmErr, "bv-feat")
@@ -350,45 +351,6 @@ func TestUnreadableComposeFileKeepsStatus(t *testing.T) {
 	}
 }
 
-func TestReset(t *testing.T) {
-	f := newFixture(t)
-	f.sync(t)
-	f.engine.reset()
-	ctx := context.Background()
-
-	if err := f.service.RequestReset(ctx, "missing"); !errors.Is(err, preview.ErrNotFound) {
-		t.Errorf("RequestReset(missing) = %v", err)
-	}
-	if err := f.service.RequestReset(ctx, "feat"); err != nil {
-		t.Fatal(err)
-	}
-	f.sync(t)
-
-	want := []string{"remove", "write", "pull", "up"}
-	if got := f.engine.callsFor("bv-feat"); !slices.Equal(got, want) {
-		t.Errorf("calls = %v, want %v", got, want)
-	}
-	if slices.Contains(f.engine.callsFor("bv-edge"), "remove") {
-		t.Error("reset affected another preview")
-	}
-	if p := f.get(t, "feat"); p.ResetRequested || p.Status != preview.StatusRunning {
-		t.Errorf("preview = %+v", p)
-	}
-}
-
-func TestFailedResetStaysRequested(t *testing.T) {
-	f := newFixture(t)
-	f.sync(t)
-	f.engine.rmErr["bv-feat"] = errors.New("volume in use")
-	if err := f.service.RequestReset(context.Background(), "feat"); err != nil {
-		t.Fatal(err)
-	}
-	f.sync(t)
-	if p := f.get(t, "feat"); !p.ResetRequested || p.Status != preview.StatusFailed {
-		t.Errorf("preview = %+v", p)
-	}
-}
-
 func TestShutdownIsNotRecordedAsFailure(t *testing.T) {
 	f := newFixture(t)
 	f.engine.onUp = func(string) { f.shutdown() }
@@ -403,17 +365,10 @@ func TestShutdownIsNotRecordedAsFailure(t *testing.T) {
 	}
 }
 
-func TestRunStopsAndHandlesTriggers(t *testing.T) {
+func TestRunSyncsUntilShutdown(t *testing.T) {
 	f := newFixture(t)
 	done := f.start()
-
 	waitFor(t, func() bool { return slices.Contains(f.engine.callsFor("bv-feat"), "up") })
-	if err := f.service.RequestReset(context.Background(), "feat"); err != nil {
-		t.Fatal(err)
-	}
-	// The interval is an hour, so only the trigger can cause the reset.
-	waitFor(t, func() bool { return slices.Contains(f.engine.callsFor("bv-feat"), "remove") })
-
 	f.stop(t, done)
 }
 

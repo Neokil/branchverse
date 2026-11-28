@@ -7,7 +7,3 @@ sql:
       go:
         package: db
         out: internal/preview/storage/db
-        overrides:
-          # SQLite has no boolean type.
-          - column: previews.reset_requested
-            go_type: bool

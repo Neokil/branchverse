@@ -75,6 +75,25 @@ func TestQueueLimitsParallelTasks(t *testing.T) {
 	q.close()
 }
 
+func TestQueueAddsToIdleNamesOnly(t *testing.T) {
+	q := newQueue(4)
+	var done journal
+	first, started, release := blocked()
+	q.add("a", first)
+	await(t, started, "the first task")
+
+	// Nothing waits behind the running task, so the first of these is taken.
+	q.addIfIdle("a", func() { done.add("second") })
+	q.addIfIdle("a", func() { done.add("third") })
+
+	close(release)
+	q.close()
+	q.addIfIdle("a", func() { done.add("late") })
+	if want := []string{"second"}; !slices.Equal(done.entries, want) {
+		t.Errorf("entries = %v, want %v", done.entries, want)
+	}
+}
+
 func TestClosedQueueFinishesAcceptedTasksOnly(t *testing.T) {
 	q := newQueue(1)
 	var done journal

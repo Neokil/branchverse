@@ -271,21 +271,73 @@ reconfigure 2s 0
 step "logs"
 api /api/previews/feature-hello/logs | jq -r .logs | contains 'web-1' || fail "no logs"
 
-step "reset"
-status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Host: $domain" -H 'Sec-Fetch-Site: same-site' \
-  "$base/api/previews/feature-hello/reset")
-[ "$status" = 403 ] || fail "cross-origin reset returned $status"
+# action <preview> <action> [header] prints the status code.
+action() {
+  curl -s -o /dev/null -w '%{http_code}' -X POST -H "Host: $domain" -H "${3:-X-Test: 1}" \
+    "$base/api/previews/$1/$2"
+}
+running_containers() { docker ps -q --filter "label=com.docker.compose.project=bv-$1"; }
+
+step "a stopped preview stays stopped"
+docker exec "$web" sh -c 'echo keep-me > /www/data/marker.txt'
+[ "$(action feature-hello stop)" = 202 ] || fail "the stop was refused"
+wait_for "the stop" has_status feature-hello stopped
+[ -z "$(running_containers feature-hello)" ] || fail "containers are still running"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: feature-hello.$domain" "$base/")" = 503 ] || fail "expected 503"
+sleep 6 # several checks
+has_status feature-hello stopped || fail "a check changed the status"
+[ -z "$(running_containers feature-hello)" ] || fail "a check started the preview"
+# A preview without containers can be stopped too.
+[ "$(action retired stop)" = 202 ] || fail "the stop was refused"
+wait_for "the stop of a preview that never started" has_status retired stopped
+[ "$(action retired start)" = 202 ] || fail "the start was refused"
+wait_for "waiting again" has_status retired waiting
+
+step "start and restart pull the newest image without waiting for a check"
+reconfigure 1h 0
+sleep 20
+[ -z "$(running_containers feature-hello)" ] || fail "restarting Branchverse started the preview"
+push_app feature-hello feature-4 aaa4444
+[ "$(action feature-hello start)" = 202 ] || fail "the start was refused"
+wait_for "the started version" serves feature-hello feature-4
+[ "$(page feature-hello /data/marker.txt)" = keep-me ] || fail "data was lost while stopped"
+wait_for "running state" has_status feature-hello running
+old_container=$(docker inspect -f '{{.Id}}' "$web")
+push_app feature-hello feature-5 aaa5555
+[ "$(action feature-hello restart)" = 202 ] || fail "the restart was refused"
+wait_for "the restarted version" serves feature-hello feature-5
+wait_for "the end of the restart" has_status feature-hello running
+[ "$(docker inspect -f '{{.Id}}' "$web")" != "$old_container" ] || fail "the container was not replaced"
+old_container=$(docker inspect -f '{{.Id}}' "$web")
+[ "$(action feature-hello restart)" = 202 ] || fail "the restart was refused"
+replaced() {
+  [ "$(docker inspect -f '{{.Id}}' "$web")" != "$old_container" ] && serves feature-hello feature-5
+}
+wait_for "a restart without a new image" replaced
+[ "$(page feature-hello /data/marker.txt)" = keep-me ] || fail "data was lost on restart"
+wait_for "running state" has_status feature-hello running
+
+step "delete removes a preview, and the next check creates it from scratch"
+[ "$(action feature-hello delete 'Sec-Fetch-Site: same-site')" = 403 ] || fail "a cross-origin deletion was accepted"
 page feature-hello /data/marker.txt >/dev/null || fail "data was removed by a rejected request"
-curl -fsS -X POST -H "Host: $domain" "$base/api/previews/feature-hello/reset"
-marker_gone() { [ "$(preview_field feature-hello resetPending)" = false ] && serves feature-hello feature-3 && ! page feature-hello /data/marker.txt; }
-wait_for "the reset" marker_gone
+[ "$(action feature-hello delete)" = 202 ] || fail "the deletion was refused"
+deleted() {
+  [ -z "$(preview_field feature-hello status)" ] &&
+    [ "$(docker ps -aq --filter label=com.docker.compose.project=bv-feature-hello | wc -l)" -eq 0 ] &&
+    [ "$(resources volume feature-hello)" -eq 0 ] &&
+    [ "$(resources network feature-hello)" -eq 0 ]
+}
+wait_for "the deletion" deleted
+reconfigure 2s 0 # checks at once
+wait_for "the new preview" serves feature-hello feature-5
+if page feature-hello /data/marker.txt >/dev/null 2>&1; then fail "the data survived the deletion"; fi
 
 step "restart and recreation keep state and routes"
 docker exec "$web" sh -c 'echo survives > /www/data/marker.txt'
 compose restart branchverse
-wait_for "routing after restart" serves feature-hello feature-3
+wait_for "routing after restart" serves feature-hello feature-5
 compose up -d --force-recreate branchverse
-wait_for "routing after recreation" serves feature-hello feature-3
+wait_for "routing after recreation" serves feature-hello feature-5
 [ "$(page feature-hello /data/marker.txt)" = survives ] || fail "data was lost"
 
 step "backup and restore of the data directory"
@@ -298,19 +350,13 @@ docker run --rm -v branchverse_data:/data "$busybox" find /data -mindepth 1 -del
 docker run --rm -v branchverse_data:/data -v "$work/backup:/backup:ro" "$busybox" \
   tar -C /data -xzf /backup/data.tar.gz
 compose start branchverse
-wait_for "the restored server" serves feature-hello feature-3
+wait_for "the restored server" serves feature-hello feature-5
 [ "$(preview_field feature-hello deployedAt)" = "$before" ] || fail "restored data differs"
 [ "$(refresh "$key" feature/hello)" = 202 ] || fail "the API key was not restored"
 
 step "a closed pull request removes everything"
 change_repository '.pulls = []'
-removed() {
-  [ -z "$(preview_field feature-hello status)" ] &&
-    [ "$(docker ps -aq --filter label=com.docker.compose.project=bv-feature-hello | wc -l)" -eq 0 ] &&
-    [ "$(resources volume feature-hello)" -eq 0 ] &&
-    [ "$(resources network feature-hello)" -eq 0 ]
-}
-wait_for "removal" removed
+wait_for "removal" deleted
 serves edge edge-1 || fail "edge was affected"
 
 step "a pull request that never started can be closed"

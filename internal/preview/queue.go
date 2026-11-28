@@ -24,6 +24,20 @@ func newQueue(limit int) *queue {
 func (q *queue) add(name string, task func()) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.schedule(name, task)
+}
+
+// addIfIdle schedules a task unless another one of its name is already waiting.
+func (q *queue) addIfIdle(name string, task func()) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.waiting[name] == nil {
+		q.schedule(name, task)
+	}
+}
+
+// schedule must be called with mu held.
+func (q *queue) schedule(name string, task func()) {
 	if q.closed {
 		return
 	}

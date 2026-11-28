@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { json, stubApi } from '../test/api';
-import { getLogs, getOverview, resetPreview } from './client';
+import { getLogs, getOverview, requestAction } from './client';
 
 describe('API client', () => {
   it('returns the overview', async () => {
@@ -9,10 +9,10 @@ describe('API client', () => {
     await expect(getOverview()).resolves.toMatchObject({ repository: 'acme/app' });
   });
 
-  it('sends a reset to the preview', async () => {
+  it('sends an action to the preview', async () => {
     const requests = stubApi(() => new Response(null, { status: 202 }));
-    await resetPreview('feature-login');
-    expect(requests).toEqual(['POST /api/previews/feature-login/reset']);
+    await requestAction('feature-login', 'restart');
+    expect(requests).toEqual(['POST /api/previews/feature-login/restart']);
   });
 
   it('returns logs', async () => {
@@ -22,12 +22,12 @@ describe('API client', () => {
 
   it('uses the message of an API error', async () => {
     stubApi(() => json({ error: { code: 'removing', message: 'Being removed.' } }, 409));
-    await expect(resetPreview('x')).rejects.toThrow('Being removed.');
+    await expect(requestAction('x', 'stop')).rejects.toThrow('Being removed.');
   });
 
   it('reports the status of other failures', async () => {
     stubApi(() => new Response('Forbidden', { status: 403 }));
-    await expect(resetPreview('x')).rejects.toThrow('status 403');
+    await expect(requestAction('x', 'stop')).rejects.toThrow('status 403');
   });
 
   it('reports an unreachable server', async () => {

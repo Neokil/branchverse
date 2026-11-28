@@ -29,7 +29,27 @@ const (
 	StatusRunning   Status = "running"
 	StatusWaiting   Status = "waiting"
 	StatusFailed    Status = "failed"
+	StatusStopped   Status = "stopped"
 	StatusRemoving  Status = "removing"
+)
+
+// Action is something a user does with a preview.
+type Action string
+
+// The actions. All of them except ActionStart are remembered on the preview
+// until they are done; ActionStop until the preview is started again.
+const (
+	// ActionNone means that the preview should simply run.
+	ActionNone Action = ""
+	// ActionStart starts a stopped preview, or updates a running one.
+	ActionStart Action = "start"
+	// ActionStop stops the containers and keeps the data.
+	ActionStop Action = "stop"
+	// ActionRestart updates a preview and replaces its containers.
+	ActionRestart Action = "restart"
+	// ActionDelete removes a preview with its data. The next sync creates it
+	// again if it is still wanted.
+	ActionDelete Action = "delete"
 )
 
 var (
@@ -37,6 +57,8 @@ var (
 	ErrNotFound = errors.New("preview not found")
 	// ErrRemoving is returned when an action targets a preview that is going away.
 	ErrRemoving = errors.New("preview is being removed")
+	// ErrStopped is returned when a stopped preview is asked to serve.
+	ErrStopped = errors.New("preview is stopped")
 	// ErrFileNotFound is returned by a Source when a commit lacks a file.
 	ErrFileNotFound = errors.New("file not found")
 	// ErrImageNotFound is returned by an Engine when an image is not published.
@@ -87,13 +109,14 @@ type Preview struct {
 	ImageRevision  string
 	DeployedCommit string
 	DeployedAt     *time.Time
-	ResetRequested bool
+	// Requested is what a user asked for and is not over yet.
+	Requested Action
 }
 
 // Available reports whether the preview serves requests, which can be true
 // after a failed update.
 func (p Preview) Available() bool {
-	return p.WebPort != 0 && p.Status != StatusRemoving
+	return p.WebPort != 0 && p.Status != StatusRemoving && p.Status != StatusStopped
 }
 
 // ImageOutdated reports whether the application image states that it was built

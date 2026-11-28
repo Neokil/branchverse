@@ -161,6 +161,15 @@ dd.outdated {
   padding-top: 0.5rem;
 }
 
+.card .message[role='alert'] {
+  margin-top: auto;
+  color: var(--danger);
+}
+
+.card .message[role='alert'] + .actions {
+  margin-top: 0;
+}
+
 button {
   min-height: 2.25rem;
   padding: 0.3rem 0.9rem;

@@ -21,7 +21,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/previews/{name}/reset': {
+  '/api/previews/{name}/{action}': {
     parameters: {
       query?: never;
       header?: never;
@@ -30,8 +30,11 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Delete the data of a preview and deploy it again */
-    post: operations['resetPreview'];
+    /**
+     * Start, stop, restart or delete a preview
+     * @description start starts a stopped preview with the newest image; stop stops its containers until it is started again; restart pulls the newest image and replaces the containers; delete removes the preview with its data, and the next sync creates it again if its branch or pull request still exists.
+     */
+    post: operations['requestAction'];
     delete?: never;
     options?: never;
     head?: never;
@@ -140,11 +143,15 @@ export interface components {
       imageTag: string;
       url: string;
       /** @enum {string} */
-      status: 'pending' | 'deploying' | 'running' | 'waiting' | 'failed' | 'removing';
+      status: 'pending' | 'deploying' | 'running' | 'waiting' | 'failed' | 'stopped' | 'removing';
       message: string;
       /** @description Whether the URL reaches containers, which can be true while an update fails. */
       available: boolean;
-      resetPending: boolean;
+      /**
+       * @description What a user asked for and is not over yet. stop stays until the preview is started again. Empty if the preview should simply run.
+       * @enum {string}
+       */
+      requested: '' | 'stop' | 'restart' | 'delete';
       /** @description Commit the repository currently points to. */
       commit: string;
       /** @description Commit the running application image was built from, taken from its label org.opencontainers.image.revision; empty if unknown. */
@@ -250,19 +257,20 @@ export interface operations {
       500: components['responses']['Error'];
     };
   };
-  resetPreview: {
+  requestAction: {
     parameters: {
       query?: never;
       header?: never;
       path: {
         /** @description Name of the preview, which is also its subdomain. */
         name: components['parameters']['Name'];
+        action: 'start' | 'stop' | 'restart' | 'delete';
       };
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description The reset was requested and happens in the background. */
+      /** @description The action was accepted and happens in the background. */
       202: {
         headers: {
           [name: string]: unknown;

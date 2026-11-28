@@ -31,15 +31,27 @@ paths:
                 $ref: "#/components/schemas/Overview"
         "500":
           $ref: "#/components/responses/Error"
-  /api/previews/{name}/reset:
+  /api/previews/{name}/{action}:
     post:
-      operationId: resetPreview
-      summary: Delete the data of a preview and deploy it again
+      operationId: requestAction
+      summary: Start, stop, restart or delete a preview
+      description: >
+        start starts a stopped preview with the newest image; stop stops its
+        containers until it is started again; restart pulls the newest image and
+        replaces the containers; delete removes the preview with its data, and
+        the next sync creates it again if its branch or pull request still
+        exists.
       parameters:
         - $ref: "#/components/parameters/Name"
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [start, stop, restart, delete]
       responses:
         "202":
-          description: The reset was requested and happens in the background.
+          description: The action was accepted and happens in the background.
         "403":
           description: The request came from another origin.
           content:
@@ -244,7 +256,7 @@ components:
       type: object
       additionalProperties: false
       required:
-        [name, kind, ref, imageTag, url, status, message, available, resetPending, commit, deployedCommit, imageRevision, imageOutdated, deployedAt, pullRequest]
+        [name, kind, ref, imageTag, url, status, message, available, requested, commit, deployedCommit, imageRevision, imageOutdated, deployedAt, pullRequest]
       properties:
         name:
           type: string
@@ -260,14 +272,18 @@ components:
           type: string
         status:
           type: string
-          enum: [pending, deploying, running, waiting, failed, removing]
+          enum: [pending, deploying, running, waiting, failed, stopped, removing]
         message:
           type: string
         available:
           type: boolean
           description: Whether the URL reaches containers, which can be true while an update fails.
-        resetPending:
-          type: boolean
+        requested:
+          type: string
+          enum: ["", stop, restart, delete]
+          description: >
+            What a user asked for and is not over yet. stop stays until the
+            preview is started again. Empty if the preview should simply run.
         commit:
           type: string
           description: Commit the repository currently points to.

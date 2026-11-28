@@ -1,5 +1,6 @@
 import type { Preview, PreviewStatus } from '../../api/client';
 import { RelativeTime } from '../../components/RelativeTime';
+import { PreviewActions } from './PreviewActions';
 
 const kindLabels: Record<Preview['kind'], string> = {
   latest: 'Latest release',
@@ -14,19 +15,30 @@ const statusLabels: Record<PreviewStatus, string> = {
   running: 'Running',
   waiting: 'Waiting',
   failed: 'Failed',
+  stopped: 'Stopped',
   removing: 'Removing',
 };
+
+/** What a user asked for that has not happened yet. */
+function pendingMessage({ requested, status }: Preview) {
+  if (requested === 'restart') return 'A restart is pending.';
+  if (requested === 'stop' && status !== 'stopped') return 'Stopping is pending.';
+  if (requested === 'delete' && status !== 'removing') return 'Deletion is pending.';
+  return null;
+}
 
 interface PreviewCardProps {
   preview: Preview;
   onShowLogs: () => void;
-  onReset: () => void;
+  onDelete: () => void;
+  /** Called after an action was accepted. */
+  onChanged: () => void;
 }
 
-export function PreviewCard({ preview, onShowLogs, onReset }: PreviewCardProps) {
+export function PreviewCard({ preview, onShowLogs, onDelete, onChanged }: PreviewCardProps) {
   const { name, pullRequest, status } = preview;
   const headingId = `preview-${name}`;
-
+  const pending = pendingMessage(preview);
   return (
     <li>
       <article className="card" aria-labelledby={headingId}>
@@ -46,7 +58,7 @@ export function PreviewCard({ preview, onShowLogs, onReset }: PreviewCardProps) 
         </p>
 
         {preview.message && <p className="message">{preview.message}</p>}
-        {preview.resetPending && <p className="message">A data reset is pending.</p>}
+        {pending && <p className="message">{pending}</p>}
 
         <dl>
           <div>
@@ -71,20 +83,12 @@ export function PreviewCard({ preview, onShowLogs, onReset }: PreviewCardProps) 
           </div>
         </dl>
 
-        <div className="actions">
-          <button type="button" onClick={onShowLogs} aria-label={`Logs of ${name}`}>
-            Logs
-          </button>
-          <button
-            type="button"
-            className="danger"
-            onClick={onReset}
-            disabled={status === 'removing' || preview.resetPending}
-            aria-label={`Reset data of ${name}`}
-          >
-            Reset data
-          </button>
-        </div>
+        <PreviewActions
+          preview={preview}
+          onShowLogs={onShowLogs}
+          onDelete={onDelete}
+          onChanged={onChanged}
+        />
       </article>
     </li>
   );

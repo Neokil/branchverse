@@ -2,12 +2,12 @@ import { useState } from 'react';
 
 import { RelativeTime } from '../../components/RelativeTime';
 import { ApiKeyDialog } from '../apikey/ApiKeyDialog';
+import { DeleteDialog } from './DeleteDialog';
 import { LogsDialog } from './LogsDialog';
 import { PreviewCard } from './PreviewCard';
-import { ResetDialog } from './ResetDialog';
 import { usePreviews } from './usePreviews';
 
-type Selection = { dialog: 'logs' | 'reset'; name: string } | { dialog: 'apiKey' } | null;
+type Selection = { dialog: 'logs' | 'delete'; name: string } | { dialog: 'apiKey' } | null;
 
 export function PreviewDashboard({ pollInterval }: { pollInterval?: number }) {
   const { overview, error, refresh } = usePreviews(pollInterval);
@@ -80,9 +80,10 @@ export function PreviewDashboard({ pollInterval }: { pollInterval?: number }) {
               onShowLogs={() => {
                 setSelection({ dialog: 'logs', name: preview.name });
               }}
-              onReset={() => {
-                setSelection({ dialog: 'reset', name: preview.name });
+              onDelete={() => {
+                setSelection({ dialog: 'delete', name: preview.name });
               }}
+              onChanged={refresh}
             />
           ))}
         </ul>
@@ -90,8 +91,8 @@ export function PreviewDashboard({ pollInterval }: { pollInterval?: number }) {
 
       {selection?.dialog === 'apiKey' && <ApiKeyDialog onClose={close} />}
       {selection?.dialog === 'logs' && <LogsDialog name={selection.name} onClose={close} />}
-      {selection?.dialog === 'reset' && (
-        <ResetDialog
+      {selection?.dialog === 'delete' && (
+        <DeleteDialog
           name={selection.name}
           onClose={close}
           onRequested={() => {

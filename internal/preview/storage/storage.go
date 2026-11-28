@@ -105,7 +105,7 @@ func (s *Store) Save(ctx context.Context, p preview.Preview) error {
 		Name: p.Name, Kind: string(p.Kind), Ref: p.Ref, Tag: p.Tag, CommitSha: p.Commit,
 		PullRequest: int64(p.PullRequest), Title: p.Title, Waiting: p.Waiting, Conflict: p.Conflict,
 		Status: string(p.Status), Message: p.Message, WebPort: int64(p.WebPort), ImageID: p.ImageID,
-		ImageRevision: p.ImageRevision, DeployedCommit: p.DeployedCommit, DeployedAtMs: deployedAt, ResetRequested: p.ResetRequested,
+		ImageRevision: p.ImageRevision, DeployedCommit: p.DeployedCommit, DeployedAtMs: deployedAt,
 	})
 	if err != nil {
 		return fmt.Errorf("write preview: %w", err)
@@ -155,14 +155,22 @@ func (s *Store) DeleteAPIKey(ctx context.Context) error {
 	return nil
 }
 
-// SetResetRequested implements preview.Repository.
-func (s *Store) SetResetRequested(ctx context.Context, name string, requested bool) error {
-	changed, err := s.queries.SetResetRequested(ctx, db.SetResetRequestedParams{ResetRequested: requested, Name: name})
+// SetRequested implements preview.Repository.
+func (s *Store) SetRequested(ctx context.Context, name string, action preview.Action) error {
+	changed, err := s.queries.SetRequested(ctx, db.SetRequestedParams{Requested: string(action), Name: name})
 	if err != nil {
-		return fmt.Errorf("write reset request: %w", err)
+		return fmt.Errorf("write request: %w", err)
 	}
 	if changed == 0 {
 		return preview.ErrNotFound
+	}
+	return nil
+}
+
+// CompleteRestart implements preview.Repository.
+func (s *Store) CompleteRestart(ctx context.Context, name string) error {
+	if err := s.queries.CompleteRestart(ctx, name); err != nil {
+		return fmt.Errorf("complete restart: %w", err)
 	}
 	return nil
 }
@@ -182,7 +190,8 @@ func fromRow(row db.Preview) preview.Preview {
 			PullRequest: int(row.PullRequest), Title: row.Title, Waiting: row.Waiting, Conflict: row.Conflict,
 		},
 		Status: preview.Status(row.Status), Message: row.Message, WebPort: int(row.WebPort),
-		ImageID: row.ImageID, ImageRevision: row.ImageRevision, DeployedCommit: row.DeployedCommit, ResetRequested: row.ResetRequested,
+		ImageID: row.ImageID, ImageRevision: row.ImageRevision, DeployedCommit: row.DeployedCommit,
+		Requested: preview.Action(row.Requested),
 	}
 	if row.DeployedAtMs.Valid {
 		deployedAt := time.UnixMilli(row.DeployedAtMs.Int64).UTC()

@@ -44,9 +44,8 @@ type Service struct {
 	logger *slog.Logger
 	now    func() time.Time
 
-	// queue runs the deployments and removals.
-	queue   *queue
-	trigger chan struct{}
+	// queue runs everything that changes previews.
+	queue *queue
 	// reading is held from reading the repository until the result is queued,
 	// so that an older state never replaces a newer one.
 	reading     sync.Mutex
@@ -68,7 +67,7 @@ func NewService(
 ) *Service {
 	return &Service{
 		ctx: ctx, config: config, source: source, engine: engine, repo: repo, logger: logger,
-		now: time.Now, queue: newQueue(parallelDeploys), trigger: make(chan struct{}, 1),
+		now: time.Now, queue: newQueue(parallelDeploys),
 	}
 }
 
@@ -77,8 +76,8 @@ func Project(name string) string { return "bv-" + name }
 
 func edgeNetwork(name string) string { return Project(name) + "-edge" }
 
-// Run syncs periodically and after a reset request until the context of the
-// service ends, and then waits for the running deployments.
+// Run syncs periodically until the context of the service ends, and then waits
+// for the running deployments.
 func (s *Service) Run() {
 	ticker := time.NewTicker(s.config.Interval)
 	defer ticker.Stop()
@@ -93,7 +92,6 @@ func (s *Service) Run() {
 		case <-s.ctx.Done():
 			return
 		case <-ticker.C:
-		case <-s.trigger:
 		}
 	}
 }
@@ -153,22 +151,24 @@ func (s *Service) List(ctx context.Context) ([]Preview, error) {
 	return previews, nil
 }
 
-// RequestReset deletes the data of a preview and deploys it again.
-func (s *Service) RequestReset(ctx context.Context, name string) error {
+// Request does what a user asked for, without waiting for the next sync or for
+// the result.
+func (s *Service) Request(ctx context.Context, name string, action Action) error {
 	p, err := s.repo.Get(ctx, name)
 	if err != nil {
 		return err
 	}
-	if p.Status == StatusRemoving {
+	if p.Status == StatusRemoving || p.Requested == ActionDelete {
 		return ErrRemoving
 	}
-	if err := s.repo.SetResetRequested(ctx, name, true); err != nil {
-		return fmt.Errorf("request reset: %w", err)
+	if action == ActionStart {
+		action = ActionNone
 	}
-	select {
-	case s.trigger <- struct{}{}:
-	default:
+	if err := s.repo.SetRequested(ctx, name, action); err != nil {
+		return fmt.Errorf("request %q: %w", action, err)
 	}
+	// A task that is already waiting reads the request when it runs.
+	s.queue.addIfIdle(name, func() { s.resume(name) })
 	return nil
 }
 
@@ -181,11 +181,15 @@ func (s *Service) Logs(ctx context.Context, name string, tail int) (string, erro
 }
 
 // Upstream returns the address of the web service of a preview. The address is
-// empty while a known preview cannot serve requests.
+// empty while a known preview cannot serve requests, and ErrStopped reports one
+// that is stopped.
 func (s *Service) Upstream(ctx context.Context, name string) (string, error) {
 	p, err := s.repo.Get(ctx, name)
 	if err != nil {
 		return "", err
+	}
+	if p.Status == StatusStopped {
+		return "", ErrStopped
 	}
 	if !p.Available() {
 		return "", nil

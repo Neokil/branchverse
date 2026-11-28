@@ -30,7 +30,7 @@ export function preview(overrides: Partial<Preview> = {}): Preview {
     status: 'running',
     message: '',
     available: true,
-    resetPending: false,
+    requested: '',
     commit: '0123456789abcdef',
     deployedCommit: '0123456789abcdef',
     imageRevision: '',

@@ -1,11 +1,12 @@
 // The only place that talks to the API. Types come from api/openapi.yaml.
 import createClient from 'openapi-fetch';
 
-import type { components, paths } from './schema';
+import type { components, operations, paths } from './schema';
 
 export type Overview = components['schemas']['Overview'];
 export type Preview = components['schemas']['Preview'];
 export type PreviewStatus = Preview['status'];
+export type PreviewAction = operations['requestAction']['parameters']['path']['action'];
 export type ApiKeyStatus = components['schemas']['ApiKeyStatus'];
 export type NewApiKey = components['schemas']['NewApiKey'];
 
@@ -69,10 +70,10 @@ export async function getOverview(signal?: AbortSignal): Promise<Overview> {
   return required(await send((s) => client.GET('/api/previews', { signal: s }), signal));
 }
 
-export async function resetPreview(name: string): Promise<void> {
+export async function requestAction(name: string, action: PreviewAction): Promise<void> {
   await send((signal) =>
-    client.POST('/api/previews/{name}/reset', {
-      params: { path: { name } },
+    client.POST('/api/previews/{name}/{action}', {
+      params: { path: { name, action } },
       parseAs: 'text',
       signal,
     }),

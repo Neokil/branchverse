@@ -21,7 +21,12 @@ type Engine interface {
 	Write(project string, config []byte) error
 	// Pull returns ErrImageNotFound if an image has not been published.
 	Pull(ctx context.Context, project string, services []string) error
-	Up(ctx context.Context, project string) error
+	// Up creates and starts the containers that are missing or out of date, or
+	// with recreate all of them.
+	Up(ctx context.Context, project string, recreate bool) error
+	// Stop stops the containers and keeps them and their data. A project without
+	// containers is not an error.
+	Stop(ctx context.Context, project string) error
 	// Attach connects Branchverse to a network. It is idempotent.
 	Attach(ctx context.Context, network string) error
 	// Remove deletes containers, networks and volumes of the project.
@@ -44,10 +49,14 @@ type Repository interface {
 	Get(ctx context.Context, name string) (Preview, error)
 	// Add creates a preview unless one of this name exists.
 	Add(ctx context.Context, p Preview) error
-	// Save creates or updates a preview. It never changes ResetRequested of an
+	// Save creates or updates a preview. It never changes Requested of an
 	// existing preview, so a request made during a deployment is not lost.
 	Save(ctx context.Context, p Preview) error
-	SetResetRequested(ctx context.Context, name string, requested bool) error
+	// SetRequested returns ErrNotFound for an unknown name.
+	SetRequested(ctx context.Context, name string, action Action) error
+	// CompleteRestart clears a requested restart, and nothing that was
+	// requested since.
+	CompleteRestart(ctx context.Context, name string) error
 	Delete(ctx context.Context, name string) error
 
 	// APIKey returns ErrNoAPIKey if there is none.

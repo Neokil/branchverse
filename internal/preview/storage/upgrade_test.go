@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/pressly/goose/v3"
+
+	"github.com/Neokil/branchverse/internal/preview"
 )
 
 // A database written by the first schema keeps its data when it is opened by a
@@ -49,7 +51,7 @@ func TestUpgradeFromTheFirstSchema(t *testing.T) {
 		}
 	}()
 	got, err := store.Get(ctx, "feat")
-	if err != nil || got.WebPort != 80 || got.ImageID != "img" || got.PullRequest != 7 || !got.ResetRequested ||
+	if err != nil || got.WebPort != 80 || got.ImageID != "img" || got.PullRequest != 7 || got.Requested != preview.ActionDelete ||
 		got.DeployedAt == nil || got.ImageRevision != "" {
 		t.Errorf("preview after the upgrade = %+v, %v", got, err)
 	}

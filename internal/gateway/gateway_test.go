@@ -20,8 +20,11 @@ import (
 type upstreams map[string]string
 
 func (u upstreams) Upstream(_ context.Context, name string) (string, error) {
-	if name == "broken" {
+	switch name {
+	case "broken":
 		return "", errors.New("database is gone")
+	case "stopped":
+		return "", preview.ErrStopped
 	}
 	address, ok := u[name]
 	if !ok {
@@ -71,6 +74,7 @@ func TestRouting(t *testing.T) {
 		{"waiting.example.com", "/", 503, "Preview not ready"},
 		{"dead.example.com", "/", 502, "Preview not reachable"},
 		{"broken.example.com", "/", 500, "Something went wrong"},
+		{"stopped.example.com", "/", 503, "Preview stopped"},
 	}
 	for _, tc := range cases {
 		request := httptest.NewRequest(http.MethodGet, tc.path, nil)
