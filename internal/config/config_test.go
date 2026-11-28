@@ -27,7 +27,7 @@ func write(t *testing.T, lines ...string) string {
 		key, _, _ := strings.Cut(line, ":")
 		keys[key] = true
 	}
-	for _, required := range []string{"repository: acme/app", "domain: Preview.Example.com"} {
+	for _, required := range []string{"repository: acme/app", "image: acme/app", "domain: Preview.Example.com"} {
 		if key, _, _ := strings.Cut(required, ":"); !keys[key] {
 			lines = append(lines, required)
 		}
@@ -52,11 +52,12 @@ func TestCreateWritesDefaultsOnce(t *testing.T) {
 		t.Fatal("an empty configuration was accepted")
 	}
 	problems := strings.Split(err.Error(), "\n")
-	if len(problems) != 2 || !strings.Contains(err.Error(), "repository") || !strings.Contains(err.Error(), "domain") {
+	if len(problems) != 3 || !strings.Contains(err.Error(), "repository") || !strings.Contains(err.Error(), "domain") ||
+		!strings.Contains(err.Error(), "image") {
 		t.Errorf("problems = %q", problems)
 	}
 
-	if err := os.WriteFile(path, []byte("repository: acme/app\ndomain: x.test\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("repository: acme/app\nimage: acme/app\ndomain: x.test\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if created, err := config.Create(path); err != nil || created {
@@ -106,6 +107,26 @@ func TestPersistentBranches(t *testing.T) {
 		cfg, err := config.Load(system(false), write(t, tc.lines...))
 		if err != nil || !slices.Equal(cfg.PersistentBranches, tc.want) {
 			t.Errorf("%s = %q, %v; want %q", name, cfg.PersistentBranches, err, tc.want)
+		}
+	}
+}
+
+func TestImageNames(t *testing.T) {
+	for _, image := range []string{
+		"nginx", "neokil/my-app", "ghcr.io/acme/app", "localhost:5000/app", "Registry.Example.com:443/a/b__c.d",
+	} {
+		cfg, err := config.Load(system(false), write(t, "image: "+image))
+		if err != nil || cfg.Image != image {
+			t.Errorf("image %s = %q, %v", image, cfg.Image, err)
+		}
+	}
+	for _, image := range []string{
+		`""`, "app:latest", "ghcr.io/acme/app:v1", "app@sha256:0123", "Acme/app", "https://ghcr.io/acme/app",
+		"acme/app/", "-app", `"a b"`, "'${BRANCHVERSE_TAG}'",
+	} {
+		_, err := config.Load(system(false), write(t, "image: "+image))
+		if err == nil || !strings.Contains(err.Error(), "image must name") {
+			t.Errorf("image %s: error = %v", image, err)
 		}
 	}
 }

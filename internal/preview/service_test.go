@@ -21,7 +21,7 @@ import (
 const composeFile = `
 services:
   web:
-    image: acme/app:${BRANCHVERSE_TAG}
+    image: ${BRANCHVERSE_APP_IMAGE}
     labels: {branchverse.port: 3000}
 `
 
@@ -67,8 +67,10 @@ func (f *fakeSource) File(_ context.Context, commit, _ string) ([]byte, error) {
 }
 
 type fakeEngine struct {
-	mu      sync.Mutex
-	calls   []string
+	mu    sync.Mutex
+	calls []string
+	// models are the written Compose models by project.
+	models  map[string]string
 	pullErr map[string]error
 	upErr   map[string]error
 	rmErr   map[string]error
@@ -100,7 +102,13 @@ func (f *fakeEngine) reset() {
 	f.calls = nil
 }
 
-func (f *fakeEngine) Write(project string, _ []byte) error {
+func (f *fakeEngine) Write(project string, model []byte) error {
+	f.mu.Lock()
+	if f.models == nil {
+		f.models = map[string]string{}
+	}
+	f.models[project] = string(model)
+	f.mu.Unlock()
 	f.record("write", project)
 	return nil
 }
@@ -156,8 +164,8 @@ func newFixture(t *testing.T, change ...func(*preview.Config)) fixture {
 	engine := &fakeEngine{pullErr: map[string]error{}, upErr: map[string]error{}, rmErr: map[string]error{}, imageID: "img1"}
 	config := preview.Config{
 		Domain: "example.com", PublicScheme: "https", ComposeFile: "compose.preview.yml",
-		Persistent: preview.Persistent{Latest: true, Edge: true},
-		Interval:   time.Hour, DeployTimeout: time.Minute,
+		Persistent: preview.Persistent{Latest: true, Edge: true}, Image: "acme/app",
+		Interval: time.Hour, DeployTimeout: time.Minute,
 	}
 	for _, apply := range change {
 		apply(&config)
@@ -203,6 +211,9 @@ func TestDeploysEveryTarget(t *testing.T) {
 	}
 	if got := f.upstream(t, "feat"); got != "bv-feat:3000" {
 		t.Errorf("upstream = %q", got)
+	}
+	if model := f.engine.models["bv-feat"]; !strings.Contains(model, `"image": "acme/app:feat"`) {
+		t.Errorf("model = %s", model)
 	}
 	want := []string{"write", "pull", "up"}
 	if got := f.engine.callsFor("bv-feat"); !slices.Equal(got, want) {
@@ -406,7 +417,7 @@ func TestInvalidOrMissingComposeFile(t *testing.T) {
 	f.sync(t)
 	f.engine.reset()
 	f.source.files = map[string]string{
-		"c2": "services: {web: {image: 'x:${BRANCHVERSE_TAG}', privileged: true, labels: {branchverse.port: 1}}}",
+		"c2": "services: {web: {image: '${BRANCHVERSE_APP_IMAGE}', privileged: true, labels: {branchverse.port: 1}}}",
 		"e2": "",
 	}
 	f.source.snapshot.PullRequests[0].Commit = "c2"

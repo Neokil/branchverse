@@ -8,6 +8,7 @@ import { appPort, appUrl, githubPort, githubUrl, paths } from './e2e/fixtures/en
 const settings = Buffer.from(
   JSON.stringify({
     repository: 'acme/app',
+    image: 'registry.test/acme/app',
     domain: 'localhost',
     public_scheme: 'http',
     persistent_branches: ['latest', 'edge', 'staging', 'retired'],

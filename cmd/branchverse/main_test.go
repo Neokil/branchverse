@@ -51,7 +51,7 @@ func TestServeAndShutdown(t *testing.T) {
 	dir := t.TempDir()
 	address := freeAddress(t)
 	path := filepath.Join(dir, "branchverse.yaml")
-	content := fmt.Sprintf("repository: acme/app\ndomain: localhost\ndata_dir: data\n"+
+	content := fmt.Sprintf("repository: acme/app\nimage: acme/app\ndomain: localhost\ndata_dir: data\n"+
 		"listen_address: %q\ngithub_api_url: %q\n", address, githubAPI.URL)
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)

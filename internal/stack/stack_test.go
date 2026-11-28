@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,8 +13,9 @@ import (
 
 var options = stack.Options{
 	Variables: map[string]string{
-		"BRANCHVERSE_TAG":  "feature-login",
-		"BRANCHVERSE_HOST": "feature-login.example.com",
+		"BRANCHVERSE_APP_IMAGE": "acme/app:feature-login",
+		"BRANCHVERSE_TAG":       "feature-login",
+		"BRANCHVERSE_HOST":      "feature-login.example.com",
 	},
 	Alias:       "bv-feature-login",
 	EdgeNetwork: "bv-feature-login-edge",
@@ -26,7 +28,7 @@ x-defaults: &defaults
 services:
   web:
     <<: *defaults
-    image: ghcr.io/acme/app:${BRANCHVERSE_TAG}
+    image: ${BRANCHVERSE_APP_IMAGE}
     labels:
       branchverse.port: 8080
     environment:
@@ -37,6 +39,8 @@ services:
       - uploads:/uploads
       - type: tmpfs
         target: /cache
+  worker:
+    image: acme/worker:${BRANCHVERSE_TAG}
   db:
     image: postgres:17
     environment: ["POSTGRES_PASSWORD=preview"]
@@ -69,8 +73,8 @@ func TestRenderValidFile(t *testing.T) {
 	if result.WebPort != 8080 {
 		t.Errorf("WebPort = %d, want 8080", result.WebPort)
 	}
-	if len(result.AppServices) != 1 || result.AppServices[0] != "web" {
-		t.Errorf("AppServices = %v, want [web]", result.AppServices)
+	if !slices.Equal(result.AppServices, []string{"web", "worker"}) {
+		t.Errorf("AppServices = %v, want [web worker]", result.AppServices)
 	}
 
 	var model rendered
@@ -79,8 +83,8 @@ func TestRenderValidFile(t *testing.T) {
 	}
 	web := model.Services["web"]
 	webNetworks, _ := web.Networks.(map[string]any)
-	if web.Image != "ghcr.io/acme/app:feature-login" {
-		t.Errorf("image = %q", web.Image)
+	if web.Image != "acme/app:feature-login" || model.Services["worker"].Image != "acme/worker:feature-login" {
+		t.Errorf("images = %q, %q", web.Image, model.Services["worker"].Image)
 	}
 	if web.Restart != "unless-stopped" {
 		t.Errorf("merge key was not resolved, restart = %q", web.Restart)
@@ -110,7 +114,7 @@ func TestRenderKeepsDeclaredWebNetworks(t *testing.T) {
 	file := `
 services:
   web:
-    image: app:${BRANCHVERSE_TAG}
+    image: ${BRANCHVERSE_APP_IMAGE}
     labels: ["branchverse.port=80"]
     networks: [front]
 networks:
@@ -132,7 +136,7 @@ networks:
 
 // Every case adds one dangerous or unsupported construct to a valid service.
 func TestRenderRejectsUnsafeInput(t *testing.T) {
-	base := "services:\n  web:\n    image: app:${BRANCHVERSE_TAG}\n    labels: {branchverse.port: 80}\n"
+	base := "services:\n  web:\n    image: ${BRANCHVERSE_APP_IMAGE}\n    labels: {branchverse.port: 80}\n"
 	cases := map[string]struct{ file, want string }{
 		"privileged":              {base + "    privileged: true\n", "privileged is not allowed"},
 		"host network":            {base + "    network_mode: host\n", "network_mode is not allowed"},
@@ -165,7 +169,7 @@ func TestRenderRejectsUnsafeInput(t *testing.T) {
 		"inherited map env":       {base + "    environment: {HOME: }\n", "needs a value"},
 		"dollar in key":           {base + "    environment: {'$HOME': x}\n", "keys must not contain"},
 		"duplicate key":           {base + "    labels: {branchverse.port: 80, com.docker.compose.project: x}\n", "mapping key"},
-		"reserved label":          {"services:\n  web:\n    image: app:${BRANCHVERSE_TAG}\n    labels: {branchverse.port: 80, com.docker.compose.project: x}\n", "is reserved"},
+		"reserved label":          {"services:\n  web:\n    image: ${BRANCHVERSE_APP_IMAGE}\n    labels: {branchverse.port: 80, com.docker.compose.project: x}\n", "is reserved"},
 		"dotted service":          {base + "  api.github.com:\n    image: x\n", "reserved service name"},
 		"reserved service":        {base + "  bv-other:\n    image: x\n", "reserved service name"},
 		"front alias service":     {base + "  branchverse-front:\n    image: x\n", "reserved service name"},
@@ -173,9 +177,11 @@ func TestRenderRejectsUnsafeInput(t *testing.T) {
 		"public hostname":         {base + "    hostname: api.github.com\n", "hostname is invalid or reserved"},
 		"missing image":           {base + "  db: {}\n", "image is required"},
 		"two web services":        {base + "  api:\n    image: x\n    labels: {branchverse.port: 81}\n", "only one service"},
-		"no web service":          {"services:\n  web:\n    image: app:${BRANCHVERSE_TAG}\n", "none has it"},
-		"bad port":                {"services:\n  web:\n    image: app:${BRANCHVERSE_TAG}\n    labels: {branchverse.port: http}\n", "must be a port number"},
-		"fixed image":             {"services:\n  web:\n    image: app:latest\n    labels: {branchverse.port: 80}\n", "must use ${BRANCHVERSE_TAG}"},
+		"no web service":          {"services:\n  web:\n    image: ${BRANCHVERSE_APP_IMAGE}\n", "none has it"},
+		"bad port":                {"services:\n  web:\n    image: ${BRANCHVERSE_APP_IMAGE}\n    labels: {branchverse.port: http}\n", "must be a port number"},
+		"fixed image":             {"services:\n  web:\n    image: app:latest\n    labels: {branchverse.port: 80}\n", "image: ${BRANCHVERSE_APP_IMAGE}"},
+		"own image with the tag":  {"services:\n  web:\n    image: app:${BRANCHVERSE_TAG}\n    labels: {branchverse.port: 80}\n", "image: ${BRANCHVERSE_APP_IMAGE}"},
+		"suffixed app image":      {"services:\n  web:\n    image: ${BRANCHVERSE_APP_IMAGE}-x\n    labels: {branchverse.port: 80}\n", "image: ${BRANCHVERSE_APP_IMAGE}"},
 		"no services":             {"volumes: {a: }\n", "at least one service"},
 		"empty":                   {"", "empty"},
 		"not a mapping":           {"- a\n", "not a valid YAML mapping"},
@@ -205,7 +211,7 @@ func TestRenderExampleFile(t *testing.T) {
 	}
 	result, err := stack.Render(raw, stack.Options{
 		Variables: map[string]string{
-			"BRANCHVERSE_TAG": "edge", "BRANCHVERSE_URL": "https://edge.example.com",
+			"BRANCHVERSE_APP_IMAGE": "acme/app:edge", "BRANCHVERSE_URL": "https://edge.example.com",
 		},
 		Alias: "bv-edge", EdgeNetwork: "bv-edge-edge",
 	})

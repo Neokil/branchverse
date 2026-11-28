@@ -5,6 +5,11 @@
 # Changing it removes all previews and their data.
 repository: ""
 
+# Required: image of the application, with its registry unless it is on Docker
+# Hub, and without a tag. The tag of each preview is derived from its branch.
+# Example: neokil/my-app or registry.example.com/team/app
+image: ""
+
 # Required: host name of the overview page, without scheme or port. Previews use
 # <name>.<domain>.
 domain: ""

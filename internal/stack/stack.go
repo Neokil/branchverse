@@ -30,6 +30,10 @@ const (
 	// TagVariable is replaced with the image tag of the preview.
 	TagVariable = "BRANCHVERSE_TAG"
 
+	// AppImageVariable is replaced with the configured application image,
+	// including the tag of the preview.
+	AppImageVariable = "BRANCHVERSE_APP_IMAGE"
+
 	// edgeNetwork connects the web service of a preview with Branchverse.
 	edgeNetwork = "branchverse-edge"
 
@@ -50,7 +54,8 @@ type Options struct {
 type Stack struct {
 	// Config is the Compose model as JSON.
 	Config []byte
-	// AppServices use the preview image tag and are pulled on every sync.
+	// AppServices use images that depend on the preview and are pulled on every
+	// sync.
 	AppServices []string
 	// WebPort is the container port of the web service.
 	WebPort int
@@ -76,8 +81,8 @@ func Render(raw []byte, opts Options) (Stack, error) {
 		return Stack{}, err
 	}
 
-	// Services that use the image tag must be found before interpolation.
-	appServices := servicesUsingTag(doc)
+	// Services that use the preview images must be found before interpolation.
+	appServices, usesAppImage := previewServices(doc)
 
 	v := &validator{}
 	interpolated, ok := v.interpolate(doc, "", opts.Variables).(map[string]any)
@@ -120,8 +125,8 @@ func Render(raw []byte, opts Options) (Stack, error) {
 	default:
 		v.addf("only one service may have the label %q, found %s", PortLabel, strings.Join(webServices, ", "))
 	}
-	if len(appServices) == 0 {
-		v.addf("at least one service image must use ${%s}", TagVariable)
+	if !usesAppImage {
+		v.addf("at least one service needs \"image: ${%s}\"", AppImageVariable)
 	}
 	if err := v.err(); err != nil {
 		return Stack{}, err
@@ -155,20 +160,25 @@ func parse(raw []byte) (map[string]any, error) {
 	return doc, nil
 }
 
-func servicesUsingTag(doc map[string]any) []string {
+// previewServices returns the services whose image depends on the preview, and
+// whether one of them runs exactly the application image.
+func previewServices(doc map[string]any) (names []string, usesAppImage bool) {
 	services, _ := doc["services"].(map[string]any)
-	var names []string
 	for _, name := range sortedKeys(services) {
 		service, _ := services[name].(map[string]any)
 		image, _ := service["image"].(string)
-		for _, match := range variablePattern.FindAllString(image, -1) {
-			if variableName(match) == TagVariable {
-				names = append(names, name)
-				break
-			}
+		matches := variablePattern.FindAllString(image, -1)
+		if slices.ContainsFunc(matches, func(match string) bool {
+			variable := variableName(match)
+			return variable == TagVariable || variable == AppImageVariable
+		}) {
+			names = append(names, name)
+		}
+		if len(matches) == 1 && matches[0] == image && variableName(image) == AppImageVariable {
+			usesAppImage = true
 		}
 	}
-	return names
+	return names, usesAppImage
 }
 
 func variableName(match string) string {

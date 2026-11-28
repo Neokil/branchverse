@@ -14,5 +14,5 @@
   "release": { "tag": "v1.0.0", "sha": "aaaaaaa1111" },
   "edge": "eeeeeee1111",
   "branches": { "staging": "5555555eeee" },
-  "compose": "services:\n  web:\n    image: ghcr.io/acme/app:${BRANCHVERSE_TAG}\n    labels:\n      branchverse.port: 8080\n"
+  "compose": "services:\n  web:\n    image: ${BRANCHVERSE_APP_IMAGE}\n    labels:\n      branchverse.port: 8080\n"
 }

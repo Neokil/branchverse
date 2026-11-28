@@ -1,6 +1,6 @@
 services:
   web:
-    image: localhost:5000/app:${BRANCHVERSE_TAG}
+    image: ${BRANCHVERSE_APP_IMAGE}
     labels:
       branchverse.port: 8080
     environment:

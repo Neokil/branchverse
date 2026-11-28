@@ -2,7 +2,8 @@
 # Reference: docs/user/compose-file.md
 services:
   web:
-    image: ghcr.io/your-org/your-app:${BRANCHVERSE_TAG}
+    # The image from Branchverse's configuration, tagged for this preview.
+    image: ${BRANCHVERSE_APP_IMAGE}
     labels:
       branchverse.port: 8080
     environment:

@@ -27,6 +27,8 @@ type Config struct {
 	Domain       string
 	PublicScheme string
 	ComposeFile  string
+	// Image is the application image without a tag.
+	Image string
 	// Persistent lists the previews that always exist.
 	Persistent    Persistent
 	Interval      time.Duration
@@ -282,10 +284,11 @@ func (s *Service) deploy(ctx context.Context, p Preview) {
 	host := p.Name + "." + s.config.Domain
 	model, err := stack.Render(raw, stack.Options{
 		Variables: map[string]string{
-			stack.TagVariable:  p.Tag,
-			"BRANCHVERSE_NAME": p.Name,
-			"BRANCHVERSE_HOST": host,
-			"BRANCHVERSE_URL":  s.URL(p.Name),
+			stack.TagVariable:      p.Tag,
+			stack.AppImageVariable: s.config.Image + ":" + p.Tag,
+			"BRANCHVERSE_NAME":     p.Name,
+			"BRANCHVERSE_HOST":     host,
+			"BRANCHVERSE_URL":      s.URL(p.Name),
 		},
 		Alias:       project,
 		EdgeNetwork: edgeNetwork(p.Name),

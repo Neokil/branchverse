@@ -103,7 +103,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 
 	engine := docker.New(cfg.DockerBinary, stacks, cfg.Container)
 	service := preview.NewService(preview.Config{
-		Domain: cfg.Domain, PublicScheme: cfg.PublicScheme, ComposeFile: cfg.ComposeFile,
+		Domain: cfg.Domain, PublicScheme: cfg.PublicScheme, ComposeFile: cfg.ComposeFile, Image: cfg.Image,
 		Persistent: preview.PersistentPreviews(cfg.PersistentBranches),
 		Interval:   cfg.PollInterval, DeployTimeout: cfg.DeployTimeout,
 	},

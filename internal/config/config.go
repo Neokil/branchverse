@@ -33,7 +33,9 @@ var defaultFile []byte
 // Config holds all settings. The documentation in docs/user/configuration.md
 // lists the matching keys.
 type Config struct {
-	Repository    string
+	Repository string
+	// Image is the application image without a tag.
+	Image         string
 	Domain        string
 	GitHubToken   string
 	GitHubAPIURL  string
@@ -54,6 +56,7 @@ type Config struct {
 // file is the layout of the configuration file.
 type file struct {
 	Repository         string   `yaml:"repository"`
+	Image              string   `yaml:"image"`
 	Domain             string   `yaml:"domain"`
 	PublicScheme       string   `yaml:"public_scheme"`
 	PersistentBranches []string `yaml:"persistent_branches"`
@@ -114,6 +117,10 @@ func Create(path string) (created bool, err error) {
 var (
 	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$`)
 	domainPattern     = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	// An image name without tag or digest. The first part names a registry only
+	// if it is "localhost" or contains a dot or a port, as Docker reads it.
+	imagePattern = regexp.MustCompile(`^((localhost|[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)+)(:[0-9]+)?/|[a-zA-Z0-9-]+:[0-9]+/)?` +
+		`[a-z0-9]+([._-]+[a-z0-9]+)*(/[a-z0-9]+([._-]+[a-z0-9]+)*)*$`)
 	// Git allows none of these characters in a branch name.
 	branchPattern = regexp.MustCompile(`^[^\s\x00-\x1f\x7f~^:?*\[\\]+$`)
 )
@@ -166,6 +173,7 @@ func (f file) config(system System, dir string) (Config, error) {
 
 	cfg := Config{
 		Repository:    strings.TrimSpace(f.Repository),
+		Image:         strings.TrimSpace(f.Image),
 		Domain:        strings.ToLower(strings.TrimSpace(f.Domain)),
 		PublicScheme:  strings.TrimSpace(f.PublicScheme),
 		EdgeBranch:    strings.TrimSpace(f.EdgeBranch),
@@ -181,6 +189,9 @@ func (f file) config(system System, dir string) (Config, error) {
 
 	if !repositoryPattern.MatchString(cfg.Repository) {
 		addf("repository must have the form owner/name, got %q", cfg.Repository)
+	}
+	if !imagePattern.MatchString(cfg.Image) {
+		addf("image must name the application image without a tag, such as registry.example.com/team/app, got %q", cfg.Image)
 	}
 	if !domainPattern.MatchString(cfg.Domain) {
 		addf("domain must be a host name without scheme or port, got %q", cfg.Domain)
