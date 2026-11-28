@@ -68,7 +68,7 @@ deletes old unused images.
 
 Deployments and removals run in one queue:
 
-- Tasks of one preview run one after another, and at most eight at a time.
+- Tasks of one preview run one after another. At most eight tasks run at a time.
 - A task that has not started is replaced by the next one of the same preview, so
   there is never more than one waiting per preview.
 - The repository is read by one caller at a time, and the result is queued before

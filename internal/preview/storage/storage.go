@@ -113,6 +113,19 @@ func (s *Store) Save(ctx context.Context, p preview.Preview) error {
 	return nil
 }
 
+// Add implements preview.Repository.
+func (s *Store) Add(ctx context.Context, p preview.Preview) error {
+	err := s.queries.AddPreview(ctx, db.AddPreviewParams{
+		Name: p.Name, Kind: string(p.Kind), Ref: p.Ref, Tag: p.Tag, CommitSha: p.Commit,
+		PullRequest: int64(p.PullRequest), Title: p.Title, Waiting: p.Waiting, Conflict: p.Conflict,
+		Status: string(p.Status),
+	})
+	if err != nil {
+		return fmt.Errorf("add preview: %w", err)
+	}
+	return nil
+}
+
 // APIKey implements preview.Repository.
 func (s *Store) APIKey(ctx context.Context) (preview.APIKey, error) {
 	row, err := s.queries.GetAPIKey(ctx)

@@ -2,7 +2,6 @@ package preview
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 )
@@ -101,11 +100,8 @@ func (s *Service) targets(ctx context.Context) ([]Target, error) {
 // also while they wait for their turn.
 func (s *Service) schedule(ctx context.Context, targets []Target) error {
 	for _, target := range targets {
-		_, err := s.repo.Get(ctx, target.Name)
-		if errors.Is(err, ErrNotFound) {
-			err = s.repo.Save(ctx, Preview{Target: target, Status: StatusPending})
-		}
-		if err != nil {
+		// Add never overwrites, so it cannot interfere with a running task.
+		if err := s.repo.Add(ctx, Preview{Target: target, Status: StatusPending}); err != nil {
 			return fmt.Errorf("add preview %s: %w", target.Name, err)
 		}
 		s.queue.add(target.Name, func() { s.apply(target) })
