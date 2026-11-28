@@ -1,0 +1,71 @@
+# The preview Compose file
+
+`compose.preview.yml` describes the stack of one preview. Branchverse reads it at
+the commit being previewed. A complete
+[example](../../deploy/compose.preview.example.yml) is tested with the code.
+
+## Rules
+
+1. **Exactly one service** has the label `branchverse.port` with the container
+   port that serves HTTP. Requests to the subdomain go there.
+2. **At least one image** uses `${BRANCHVERSE_TAG}`. Only those images are
+   checked for updates on every sync.
+3. Do not publish ports. Branchverse reaches the web service through a private
+   network.
+
+## Variables
+
+| Variable | Example for branch `feature/login` |
+| --- | --- |
+| `BRANCHVERSE_TAG` | `feature-login` |
+| `BRANCHVERSE_NAME` | `feature-login` |
+| `BRANCHVERSE_HOST` | `feature-login.example.com` |
+| `BRANCHVERSE_URL` | `https://feature-login.example.com` |
+
+No other variable can be used, and forms such as `${NAME:-default}` are
+rejected. Write a literal dollar sign as `$$`. Environment entries need a value
+(`NAME=value`).
+
+## Allowed keys
+
+Compose files come from branches, so only keys that cannot affect the host or
+other previews are accepted. Everything else is rejected with a message on the
+overview page.
+
+- Top level: `name` (ignored), `version` (ignored), `services`, `volumes`,
+  `networks`, `x-*`.
+- Services: `cap_drop`, `command`, `cpus`, `depends_on`, `entrypoint`,
+  `environment`, `expose`, `healthcheck`, `hostname`, `image`, `init`, `labels`,
+  `mem_limit`, `networks`, `platform`, `read_only`, `restart`, `security_opt`
+  (only `no-new-privileges`), `shm_size`, `stop_grace_period`, `stop_signal`,
+  `tmpfs`, `ulimits`, `user`, `volumes`, `working_dir`.
+- Volumes: named volumes declared at the top level, anonymous volumes and
+  `tmpfs`. No host paths. Declarations may set `driver: local` and `labels`.
+- Networks: declarations may set `driver: bridge`, `internal` and `labels`.
+
+Service names and `hostname` values consist of letters, digits, `_` and `-`;
+names starting with `branchverse` or `bv-` are reserved. YAML anchors and merge
+keys work. The file may
+be 256 KiB at most.
+
+Because only this one file is read from the repository, `build`, `env_file`,
+`extends`, `include`, `configs` and `secrets` are not available.
+
+## Behaviour
+
+- A stack counts as started when all services are running, and healthy where a
+  health check is defined (`docker compose up --wait`).
+- Give long-running services `restart: unless-stopped`.
+- A service that runs once and exits, such as a migration job, should be
+  referenced with `depends_on` and `condition: service_completed_successfully`.
+- Data lives in volumes. It survives new commits and images and is deleted by a
+  reset or when the pull request is closed. Your application has to migrate its
+  own schema.
+- Resource limits are not enforced by Branchverse; set `mem_limit` and `cpus`.
+
+## Preview names
+
+The subdomain equals the image tag when that is a lower-case DNS label. Otherwise
+a short hash of the branch is added: branch `Release_1.0` uses the image tag
+`Release_1.0` and a name like `release-1-0-1a2b3c`. If two branches produce the
+same image tag, the preview of the newer pull request reports a conflict.

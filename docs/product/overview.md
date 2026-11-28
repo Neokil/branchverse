@@ -1,0 +1,40 @@
+# Product overview
+
+## Purpose
+
+Run several versions of one application at the same time, so that a change can be
+tried in a browser before it is merged.
+
+Users are the members of a small, trusted team with one application repository
+and fewer than about ten open pull requests.
+
+## Non-goals
+
+- Building images. CI does that.
+- Authentication and user management. Cloudflare Access protects the domain.
+- Previews for pull requests from forks.
+- Several repositories per installation (run one installation per repository,
+  on separate hosts).
+- Production hosting, scaling or high availability.
+- Sleeping idle previews or scheduling across hosts.
+- Backing up the data inside previews.
+
+## Acceptance criteria
+
+| # | Criterion | Verified by |
+| --- | --- | --- |
+| 1 | `latest` and `edge` always exist; without a release, `latest` says so. | Go tests |
+| 2 | An open pull request gets a preview at `<name>.<domain>`. | Go, browser, container |
+| 3 | Each preview is its own Compose stack, defined by `compose.preview.yml` at its commit. | Go, container |
+| 4 | A preview whose image is not pushed yet waits and starts once it is. | Go, container |
+| 5 | A new image or commit redeploys the preview and keeps its data. | Go, container |
+| 6 | Closing the pull request removes containers, networks and volumes. | Go, container |
+| 7 | Nothing is removed while GitHub cannot be read completely. | Go, browser |
+| 8 | The overview lists every preview with link, status, last update, logs and reset. | Frontend, browser |
+| 9 | A reset deletes the data of exactly one preview, after confirmation. | Go, browser, container |
+| 10 | A Compose file that could reach the host is rejected. | Go tests |
+| 11 | Previews cannot reach each other or Branchverse, or read its secrets. | Go, container |
+| 12 | State survives restarts and can be backed up and restored. | Go, container |
+
+"Browser" means the Playwright tests, "container" the checks in
+`tests/container`.
