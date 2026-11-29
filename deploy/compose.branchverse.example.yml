@@ -1,4 +1,4 @@
-# Copy to the root of your application repository as compose.preview.yml.
+# Copy to deploy/compose.branchverse.yml in your application repository.
 # Reference: docs/user/compose-file.md of Branchverse.
 services:
   web:

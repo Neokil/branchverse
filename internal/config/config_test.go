@@ -84,7 +84,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.Domain != "preview.example.com" || cfg.PollInterval != time.Minute || cfg.DeployTimeout != 10*time.Minute ||
-		cfg.ComposeFile != "compose.preview.yml" || cfg.PublicScheme != "https" || cfg.ListenAddr != ":8080" ||
+		cfg.ComposeFile != "deploy/compose.branchverse.yml" || cfg.PublicScheme != "https" || cfg.ListenAddr != ":8080" ||
 		cfg.DataDir != "/data" || cfg.DockerBinary != "docker" || cfg.Container != "" || cfg.GitHubToken != "" ||
 		cfg.ImageCleanupAfter != 24*time.Hour {
 		t.Errorf("config = %+v", cfg)

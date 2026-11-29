@@ -14,13 +14,13 @@
 
 ## 1. Add a Compose file
 
-Add `compose.preview.yml` to the root of your application repository. Start from
-[`deploy/compose.preview.example.yml`](../../deploy/compose.preview.example.yml)
-and read the [reference](compose-file.md). Merge it into the default branch, so
-that new branches contain it.
+Add `deploy/compose.branchverse.yml` to your application repository. Start from
+the [example](../../deploy/compose.branchverse.example.yml) and read the
+[reference](compose-file.md). Merge it into the default branch, so that new
+branches contain it.
 
 `latest` reads the file from the tag of the newest release. Releases made before
-you added the file show "does not contain compose.preview.yml".
+you added the file show "does not contain deploy/compose.branchverse.yml".
 
 ## 2. Push images from CI
 

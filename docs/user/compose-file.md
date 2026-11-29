@@ -1,8 +1,10 @@
 # The preview Compose file
 
-`compose.preview.yml` describes the stack of one preview. Branchverse reads it at
-the commit being previewed. A complete
-[example](../../deploy/compose.preview.example.yml) is tested with the code.
+`deploy/compose.branchverse.yml` describes the stack of one preview. Branchverse
+reads it at the commit being previewed. A complete
+[example](../../deploy/compose.branchverse.example.yml) is tested with the code.
+Another path can be set as `compose_file` in the
+[configuration](configuration.md).
 
 ## Rules
 

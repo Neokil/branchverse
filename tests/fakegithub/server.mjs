@@ -17,7 +17,7 @@ const host = process.env.HOST ?? '127.0.0.1';
  * @property {{tag: string, sha: string} | null} release
  * @property {string} edge        commit of the default branch
  * @property {Record<string, string>} [branches]  commits of further branches
- * @property {string} compose     compose.preview.yml of every commit
+ * @property {string} compose     Compose file of every commit
  * @property {Record<string, string>} [files]  overrides per commit
  * @property {boolean} [failing]  answer every API request with an error
  */
@@ -67,7 +67,7 @@ function route(url, response) {
       ? send(response, 200, commit, 'text/plain')
       : send(response, 422, { message: `No commit found for SHA: heads/${branch}` });
   }
-  if (path === '/repos/acme/app/contents/compose.preview.yml') {
+  if (path === '/repos/acme/app/contents/deploy/compose.branchverse.yml') {
     const content = state.files?.[url.searchParams.get('ref') ?? ''] ?? state.compose;
     return content
       ? send(response, 200, content, 'text/plain')

@@ -26,7 +26,7 @@ Relative paths start at the directory of the file.
 | `public_scheme` | `https` | Scheme of the public addresses: `https` or `http`. |
 | `persistent_branches` | `[latest, edge]` | Previews that always exist, see below. |
 | `edge_branch` | default branch | Branch behind `edge`. |
-| `compose_file` | `compose.preview.yml` | Path of the Compose file in the repository. |
+| `compose_file` | `deploy/compose.branchverse.yml` | Path of the Compose file in the repository. |
 | `github_token` | none | GitHub token. Without a token, only public repositories work, at 60 requests per hour, which is too few for the default interval. |
 | `github_token_file` | none | File containing the token, instead of `github_token`. |
 | `github_api_url` | `https://api.github.com` | For GitHub Enterprise: `https://host/api/v3`. |

@@ -142,7 +142,7 @@ push_app latest latest-1
 push_app edge edge-1 0000000
 push_app staging staging-1
 
-jq -n --rawfile compose "$root/tests/container/compose.preview.yml" '{
+jq -n --rawfile compose "$root/tests/container/compose.branchverse.yml" '{
   pulls: [{number: 1, title: "Say hello", branch: "feature/hello", sha: "aaa1111"}],
   release: {tag: "v1.0.0", sha: "bbb1111"},
   edge: "ccc1111",

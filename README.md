@@ -66,7 +66,7 @@ docker compose restart branchverse
 
 Then:
 
-1. Add a [`compose.preview.yml`](docs/user/compose-file.md) to your application repository; start from the [example](deploy/compose.preview.example.yml).
+1. Add [`deploy/compose.branchverse.yml`](docs/user/compose-file.md) to your application repository; start from the [example](deploy/compose.branchverse.example.yml).
 2. [Push an image for every branch](docs/user/setup.md#2-push-images-from-ci) from your CI.
 3. Route your [reverse proxy](docs/user/setup.md#3-reverse-proxy) for the domain and its wildcard to port **8080**, and open the domain.
 

@@ -28,7 +28,7 @@ persistent_branches:
 edge_branch: ""
 
 # Path of the Compose file in the repository.
-compose_file: compose.preview.yml
+compose_file: deploy/compose.branchverse.yml
 
 # GitHub token with read access to contents and pull requests. Set either the
 # token or a file that contains it. Relative paths start at the directory of

@@ -205,7 +205,7 @@ func TestRenderRejectsUnsafeInput(t *testing.T) {
 
 // The documented examples must stay valid.
 func TestRenderExampleFile(t *testing.T) {
-	raw, err := os.ReadFile("../../deploy/compose.preview.example.yml")
+	raw, err := os.ReadFile("../../deploy/compose.branchverse.example.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
