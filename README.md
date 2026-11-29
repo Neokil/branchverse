@@ -76,7 +76,7 @@ The previews and their state are kept in the `data` volume, the settings in `./c
 
 ## Features
 
-- **A preview per pull request:** `feature-login.preview.example.com`, or `feature-login-preview.example.com`, appears when a pull request for `feature/login` is opened and is removed with its data when it is closed. Pull requests from forks are ignored.
+- **A preview per pull request:** `feature-login.preview.example.com`, or `feature-login-preview.example.com`, appears when a pull request for `feature/login` is opened and is removed with its data when it is closed. Pull requests from forks are ignored. With many open pull requests, they can [wait to be started](docs/user/configuration.md#new-pull-requests) instead.
 - **Persistent previews:** `latest` runs the newest release and `edge` the default branch. Further branches can be listed in the configuration.
 - **Your stack:** every preview is its own Compose project, described by a file in the branch, with its own network and volumes. The file is checked against an allow-list, so it cannot reach the host.
 - **Always current:** new commits and images are deployed automatically and keep the data. No webhooks are needed: GitHub never has to reach your server.

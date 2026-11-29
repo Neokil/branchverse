@@ -108,8 +108,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 	hosts := preview.Hosts{Domain: cfg.Domain, Separator: cfg.PreviewSeparator}
 	service := preview.NewService(ctx, preview.Config{
 		Hosts: hosts, PublicScheme: cfg.PublicScheme, ComposeFile: cfg.ComposeFile, Image: cfg.Image,
-		Persistent: preview.PersistentPreviews(cfg.PersistentBranches),
-		Interval:   cfg.PollInterval, DeployTimeout: cfg.DeployTimeout, ImageCleanupAfter: cfg.ImageCleanupAfter,
+		Persistent: preview.PersistentPreviews(cfg.PersistentBranches), ManualPullRequests: cfg.ManualPullRequests,
+		Interval: cfg.PollInterval, DeployTimeout: cfg.DeployTimeout, ImageCleanupAfter: cfg.ImageCleanupAfter,
 	},
 		github.New(github.Options{
 			APIURL: cfg.GitHubAPIURL, Repository: cfg.Repository, Token: cfg.GitHubToken, EdgeBranch: cfg.EdgeBranch,

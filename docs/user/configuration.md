@@ -26,6 +26,7 @@ Relative paths start at the directory of the file.
 | `preview_separator` | `.` | Joins preview name and domain, see [preview host names](#preview-host-names). `.` or `-`. |
 | `public_scheme` | `https` | Scheme of the public addresses: `https` or `http`. |
 | `persistent_branches` | `[latest, edge]` | Previews that always exist, see below. |
+| `on_new_pull_request` | `autostart` | What happens to the preview of a [new pull request](#new-pull-requests): `autostart` or `nothing`. |
 | `edge_branch` | default branch | Branch behind `edge`. |
 | `compose_file` | `deploy/compose.branchverse.yml` | Path of the Compose file in the repository. |
 | `github_token` | none | GitHub token. Without a token, only public repositories work, at 60 requests per hour, which is too few for the default interval. |
@@ -63,6 +64,23 @@ With `domain: preview.example.com`, the preview `login` is served at:
   check, stacks whose Compose file uses `BRANCHVERSE_HOST` or `BRANCHVERSE_URL`
   are updated. A preview whose name becomes shorter or longer is removed **with
   its data** and created anew.
+
+## New pull requests
+
+| `on_new_pull_request` | A new preview of a pull request |
+| --- | --- |
+| `autostart` | is started at once. |
+| `nothing` | is listed as stopped. It runs once someone presses **Start** on the overview page. |
+
+`nothing` suits repositories with many open pull requests. It only decides how a
+preview begins:
+
+- A started preview is updated automatically, like any other.
+- A [refresh request](operations.md#refresh-from-ci) does not start it.
+- Persistent previews are always started, also if they have a pull request.
+- Changing the setting does not start or stop previews that already exist.
+- A deleted preview, or one whose pull request was reopened after it was removed,
+  is new again.
 
 ## Persistent previews
 

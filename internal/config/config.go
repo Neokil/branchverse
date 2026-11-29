@@ -58,6 +58,8 @@ type Config struct {
 	DockerBinary      string
 	// PersistentBranches always have a preview. "latest" and "edge" are special.
 	PersistentBranches []string
+	// ManualPullRequests leaves new previews of pull requests stopped.
+	ManualPullRequests bool
 	// Container is the Docker container Branchverse runs in, if any.
 	Container string
 }
@@ -70,6 +72,7 @@ type file struct {
 	PreviewSeparator   string   `yaml:"preview_separator"`
 	PublicScheme       string   `yaml:"public_scheme"`
 	PersistentBranches []string `yaml:"persistent_branches"`
+	OnNewPullRequest   string   `yaml:"on_new_pull_request"`
 	EdgeBranch         string   `yaml:"edge_branch"`
 	ComposeFile        string   `yaml:"compose_file"`
 	GitHubToken        string   `yaml:"github_token"`
@@ -221,6 +224,13 @@ func (f file) config(system System, dir string) (Config, error) {
 		}
 	default:
 		addf(`preview_separator must be "." or "-", got %q`, cfg.PreviewSeparator)
+	}
+	switch value := strings.TrimSpace(f.OnNewPullRequest); value {
+	case "autostart":
+	case "nothing":
+		cfg.ManualPullRequests = true
+	default:
+		addf(`on_new_pull_request must be "autostart" or "nothing", got %q`, value)
 	}
 	if u, err := url.Parse(cfg.GitHubAPIURL); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		addf("github_api_url must be an http(s) URL, got %q", cfg.GitHubAPIURL)

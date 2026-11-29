@@ -127,7 +127,7 @@ func (g *gateway) servePreview(w http.ResponseWriter, r *http.Request, name stri
 		reject(w, http.StatusNotFound)
 	case errors.Is(err, preview.ErrStopped):
 		g.page(w, http.StatusServiceUnavailable, "Preview stopped",
-			"The preview "+name+" has been stopped. Start it on the overview page.", false)
+			"The preview "+name+" is stopped. Start it on the overview page.", false)
 	case err != nil:
 		g.options.Logger.Error("look up preview", "preview", name, "error", err)
 		// The name may not exist, so this must not reveal anything either.

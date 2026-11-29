@@ -86,7 +86,7 @@ func TestDefaults(t *testing.T) {
 	if cfg.Domain != "preview.example.com" || cfg.PreviewSeparator != "." || cfg.PollInterval != time.Minute || cfg.DeployTimeout != 10*time.Minute ||
 		cfg.ComposeFile != "deploy/compose.branchverse.yml" || cfg.PublicScheme != "https" || cfg.ListenAddr != ":8080" ||
 		cfg.DataDir != "/data" || cfg.DockerBinary != "docker" || cfg.Container != "" || cfg.GitHubToken != "" ||
-		cfg.ImageCleanupAfter != 24*time.Hour {
+		cfg.ImageCleanupAfter != 24*time.Hour || cfg.ManualPullRequests {
 		t.Errorf("config = %+v", cfg)
 	}
 	if got := cfg.GitHubWebURL(); got != "https://github.com/acme/app" {
@@ -118,6 +118,15 @@ func TestPreviewSeparator(t *testing.T) {
 		cfg, err := config.Load(system(false), write(t, `preview_separator: "-"`, "domain: "+domain))
 		if err != nil || cfg.PreviewSeparator != "-" {
 			t.Errorf("%s = %q, %v", domain, cfg.PreviewSeparator, err)
+		}
+	}
+}
+
+func TestOnNewPullRequest(t *testing.T) {
+	for value, manual := range map[string]bool{"autostart": false, "nothing": true, `"nothing"`: true} {
+		cfg, err := config.Load(system(false), write(t, "on_new_pull_request: "+value))
+		if err != nil || cfg.ManualPullRequests != manual {
+			t.Errorf("%s = %t, %v", value, cfg.ManualPullRequests, err)
 		}
 	}
 }
@@ -208,6 +217,7 @@ func TestInvalidValues(t *testing.T) {
 		{[]string{tokenFile}, "is empty"},
 		{[]string{tokenFile, "github_token: x"}, "only one"},
 		{[]string{"pol_interval: 1m"}, "pol_interval"},
+		{[]string{"on_new_pull_request: ignore"}, "on_new_pull_request must"},
 		{[]string{"persistent_branches: [two words]"}, "invalid branch name"},
 		{[]string{`persistent_branches: [""]`}, "invalid branch name"},
 		{[]string{"persistent_branches: [a, a]"}, "twice"},

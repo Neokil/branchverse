@@ -25,11 +25,16 @@ func (s *Service) apply(target Target) {
 		return
 	}
 	p, err := s.repo.Get(s.ctx, target.Name)
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	if errors.Is(err, ErrNotFound) {
+		// A deletion finished while this task was waiting.
+		p = s.newPreview(target)
+		err = s.repo.Add(s.ctx, p)
+	}
+	if err != nil {
 		s.logger.Error("read preview", "preview", target.Name, "error", err)
 		return
 	}
-	changed := err != nil || p.Commit != target.Commit
+	changed := p.Commit != target.Commit
 	p.Target = target
 	ctx, cancel := context.WithTimeout(s.ctx, s.config.DeployTimeout)
 	defer cancel()

@@ -84,6 +84,7 @@ type fakeEngine struct {
 	prunes   []time.Duration
 	pruneErr error
 	onUp     func(project string)
+	onRemove func(project string)
 }
 
 func (f *fakeEngine) record(call, project string) {
@@ -150,6 +151,9 @@ func (f *fakeEngine) Attach(_ context.Context, network string) error {
 
 func (f *fakeEngine) Remove(_ context.Context, project, _ string) error {
 	f.record("remove", project)
+	if f.onRemove != nil {
+		f.onRemove(project)
+	}
 	return f.rmErr[project]
 }
 

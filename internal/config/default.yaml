@@ -31,6 +31,12 @@ persistent_branches:
   - latest
   - edge
 
+# What happens to the preview of a new pull request:
+#   autostart  it is started at once.
+#   nothing    it is listed on the overview page and waits to be started there.
+# Previews that already exist and persistent previews are not affected.
+on_new_pull_request: autostart
+
 # Branch behind "edge". Empty selects the default branch of the repository.
 edge_branch: ""
 

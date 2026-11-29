@@ -13,9 +13,9 @@ import (
 const addPreview = `-- name: AddPreview :exec
 INSERT INTO previews (
     name, kind, ref, tag, commit_sha, pull_request, title, waiting, conflict,
-    status, message, web_port, image_id, deployed_commit, deployed_at_ms
+    status, requested, message, web_port, image_id, deployed_commit, deployed_at_ms
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, '', '', NULL
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, '', '', NULL
 )
 ON CONFLICT (name) DO NOTHING
 `
@@ -31,6 +31,7 @@ type AddPreviewParams struct {
 	Waiting     string
 	Conflict    string
 	Status      string
+	Requested   string
 }
 
 func (q *Queries) AddPreview(ctx context.Context, arg AddPreviewParams) error {
@@ -45,6 +46,7 @@ func (q *Queries) AddPreview(ctx context.Context, arg AddPreviewParams) error {
 		arg.Waiting,
 		arg.Conflict,
 		arg.Status,
+		arg.Requested,
 	)
 	return err
 }

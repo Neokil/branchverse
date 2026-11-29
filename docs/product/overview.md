@@ -26,7 +26,7 @@ and fewer than about ten open pull requests.
 | # | Criterion | Verified by |
 | --- | --- | --- |
 | 1 | The configured persistent previews always exist, by default `latest` and `edge`; without a release or branch, the preview says so. | Go, browser, container |
-| 2 | An open pull request gets a preview at `<name>.<domain>`, or `<name>-<domain>` if configured. | Go, browser, container |
+| 2 | An open pull request gets a preview at `<name>.<domain>`, or `<name>-<domain>` if configured. It starts at once unless configured to wait for a user. | Go, browser, container |
 | 3 | Each preview is its own Compose stack, defined by `deploy/compose.branchverse.yml` at its commit, with the configured image tagged for its branch. | Go, container |
 | 4 | A preview whose image is not pushed yet waits and starts once it is. | Go, container |
 | 5 | A new image or commit redeploys the preview and keeps its data. | Go, container |

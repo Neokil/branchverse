@@ -101,12 +101,20 @@ func (s *Service) targets(ctx context.Context) ([]Target, error) {
 func (s *Service) schedule(ctx context.Context, targets []Target) error {
 	for _, target := range targets {
 		// Add never overwrites, so it cannot interfere with a running task.
-		if err := s.repo.Add(ctx, Preview{Target: target, Status: StatusPending}); err != nil {
+		if err := s.repo.Add(ctx, s.newPreview(target)); err != nil {
 			return fmt.Errorf("add preview %s: %w", target.Name, err)
 		}
 		s.queue.add(target.Name, func() { s.apply(target) })
 	}
 	return nil
+}
+
+// newPreview is the state in which the preview of a target begins.
+func (s *Service) newPreview(target Target) Preview {
+	if s.config.ManualPullRequests && target.Kind == KindPullRequest {
+		return Preview{Target: target, Status: StatusStopped, Requested: ActionStop}
+	}
+	return Preview{Target: target, Status: StatusPending}
 }
 
 // SyncState reports whether the repository can currently be read.

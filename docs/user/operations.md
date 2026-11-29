@@ -9,7 +9,7 @@
 | Running | The containers started. A message may report that the image could not be checked for updates. | |
 | Waiting | No release, no such branch, no Compose file, or the image is not pushed yet. | Check CI. It is retried automatically. |
 | Failed | The file was rejected, or pulling, starting, stopping or removing failed. | Read the message and the logs. It is retried every interval. |
-| Stopped | Someone stopped the preview. | Start it when it is needed. |
+| Stopped | Someone stopped the preview, or it is new and [waits to be started](configuration.md#new-pull-requests). | Start it when it is needed. |
 | Removing | The preview was deleted or is no longer wanted. | Retried until Docker succeeds. |
 
 A name with a link serves requests, which can be true for a failed preview: when
@@ -30,7 +30,7 @@ the deployment of that preview that is already running.
 | Stop | Stops the containers. The preview stays stopped, also across new commits, images and restarts of Branchverse, until it is started or no longer wanted. | Kept |
 | Start | Starts a stopped preview with the newest image and the latest commit Branchverse has seen. | Kept |
 | Restart | Pulls the newest image and replaces all containers, even if nothing changed. | Kept |
-| Delete | After confirmation, removes containers, networks and volumes. If the branch or pull request still needs a preview, the next sync creates it again from scratch. | **Deleted** |
+| Delete | After confirmation, removes containers, networks and volumes. If the branch or pull request still needs a preview, the next sync creates it again from scratch, as a [new one](configuration.md#new-pull-requests). | **Deleted** |
 
 Use **Delete** for a clean start, for example after a breaking change of the
 database. A persistent preview comes back the same way; to remove one for good,
@@ -114,7 +114,8 @@ docker compose start branchverse
 Without a backup, Branchverse recreates the database from GitHub and finds the
 existing stacks again by their names. A new API key is needed, and stacks of pull
 requests that were closed in the meantime are not removed automatically; see
-[cleaning up](#cleaning-up).
+[cleaning up](#cleaning-up). With `on_new_pull_request: nothing`, the previews of
+pull requests count as new and are stopped until you start them again.
 
 **Data inside previews is not backed up.**
 

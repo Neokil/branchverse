@@ -68,7 +68,9 @@ Every interval:
 2. Plan the targets: the persistent previews, then one per further branch with an
    open pull request.
 3. Queue the removal of every stored preview without a target.
-4. List new targets as pending and queue a task for each. It deploys the preview:
+4. List new targets as pending and queue a task for each. With
+   `on_new_pull_request: nothing`, the preview of a pull request begins with the
+   stored action `stop` instead. It deploys the preview:
    read and render the Compose file, pull the images that depend on the preview,
    `up --wait`, connect to the edge network, read the revision label, record the
    result. A stopped preview is stopped again instead.
@@ -88,7 +90,7 @@ Compose file, does not need GitHub.
 | Action | Stored | The task |
 | --- | --- | --- |
 | Start | nothing | Deploys, which starts the containers. |
-| Stop | `stop`, until started | Runs `compose stop`; every sync repeats it. |
+| Stop | `stop`, until started; also on a new preview that waits for a user | Runs `compose stop`; every sync repeats it. |
 | Restart | `restart`, until one attempt | Deploys with `--force-recreate`. |
 | Delete | `delete`, until removed | Removes containers, networks, volumes and the record. The next sync adds the preview anew. |
 

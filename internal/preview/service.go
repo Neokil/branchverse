@@ -25,9 +25,12 @@ type Config struct {
 	// Image is the application image without a tag.
 	Image string
 	// Persistent lists the previews that always exist.
-	Persistent    Persistent
-	Interval      time.Duration
-	DeployTimeout time.Duration
+	Persistent Persistent
+	// ManualPullRequests leaves the new preview of a pull request stopped until a
+	// user starts it.
+	ManualPullRequests bool
+	Interval           time.Duration
+	DeployTimeout      time.Duration
 	// ImageCleanupAfter is the age from which unused images are deleted; zero
 	// keeps them.
 	ImageCleanupAfter time.Duration

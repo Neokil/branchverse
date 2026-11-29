@@ -47,7 +47,8 @@ type Repository interface {
 	List(ctx context.Context) ([]Preview, error)
 	// Get returns ErrNotFound for an unknown name.
 	Get(ctx context.Context, name string) (Preview, error)
-	// Add creates a preview unless one of this name exists.
+	// Add creates a preview unless one of this name exists. It takes the target,
+	// the status and Requested.
 	Add(ctx context.Context, p Preview) error
 	// Save creates or updates a preview. It never changes Requested of an
 	// existing preview, so a request made during a deployment is not lost.
