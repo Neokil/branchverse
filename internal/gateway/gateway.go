@@ -1,5 +1,7 @@
 // Package gateway is the single HTTP entry point. It sends requests for the
 // domain to the overview page and requests for preview hosts to the previews.
+// Other hosts get an empty answer, because a wildcard DNS record may send any
+// name here.
 package gateway
 
 import (
@@ -10,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -33,12 +36,14 @@ type Options struct {
 	Upstreams    Upstreams
 	// Dashboard serves the domain itself.
 	Dashboard http.Handler
-	// Health answers /healthz on every host that is not a preview.
+	// Health answers /healthz on the domain and on loopback hosts.
 	Health http.Handler
 	Logger *slog.Logger
 	// Transport reaches the previews; nil selects a suitable default.
 	Transport http.RoundTripper
 }
+
+const healthPath = "/healthz"
 
 type targetKey struct{}
 
@@ -80,30 +85,53 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 
 	name, isPreview := g.options.Hosts.Name(host)
+	// The host decides first. Nothing else of a request for an unknown one is
+	// looked at.
 	switch {
 	case isPreview:
 		g.servePreview(w, r, name)
-	case r.URL.Path == "/healthz":
-		g.options.Health.ServeHTTP(w, r)
 	case host == g.options.Hosts.Domain:
+		if r.URL.Path == healthPath {
+			g.options.Health.ServeHTTP(w, r)
+			return
+		}
 		g.options.Dashboard.ServeHTTP(w, r)
+	case isLoopback(host) && r.URL.Path == healthPath:
+		g.options.Health.ServeHTTP(w, r)
 	default:
-		g.page(w, http.StatusNotFound, "Unknown address", "Nothing is served under this host name.", false)
+		reject(w, http.StatusNotFound)
 	}
+}
+
+// isLoopback reports whether a host names the machine itself, as in a health
+// check that does not go through the proxy.
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	address, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	return err == nil && address.IsLoopback()
+}
+
+// reject answers with a status only, which does not tell what runs here. Closing
+// the connection lets the answer leave before any request body is read.
+func reject(w http.ResponseWriter, status int) {
+	w.Header().Set("Connection", "close")
+	w.WriteHeader(status)
 }
 
 func (g *gateway) servePreview(w http.ResponseWriter, r *http.Request, name string) {
 	address, err := g.options.Upstreams.Upstream(r.Context(), name)
 	switch {
 	case errors.Is(err, preview.ErrNotFound):
-		g.page(w, http.StatusNotFound, "No such preview",
-			"There is no preview named "+name+". Its pull request may have been closed.", false)
+		reject(w, http.StatusNotFound)
 	case errors.Is(err, preview.ErrStopped):
 		g.page(w, http.StatusServiceUnavailable, "Preview stopped",
 			"The preview "+name+" has been stopped. Start it on the overview page.", false)
 	case err != nil:
 		g.options.Logger.Error("look up preview", "preview", name, "error", err)
-		g.page(w, http.StatusInternalServerError, "Something went wrong", "The preview could not be looked up.", false)
+		// The name may not exist, so this must not reveal anything either.
+		reject(w, http.StatusInternalServerError)
 	case address == "":
 		w.Header().Set("Retry-After", "5")
 		g.page(w, http.StatusServiceUnavailable, "Preview not ready",

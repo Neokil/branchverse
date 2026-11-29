@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -45,6 +46,26 @@ func healthy(address string) bool {
 	return response.Body.Close() == nil && response.StatusCode == http.StatusOK
 }
 
+// optionsStatus sends "OPTIONS *", which the client of net/http cannot express.
+func optionsStatus(t *testing.T, address, host string) int {
+	t.Helper()
+	connection, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	if err := connection.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(connection, "OPTIONS * HTTP/1.1\r\nHost: %s\r\n\r\n", host)
+	response, err := http.ReadResponse(bufio.NewReader(connection), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	return response.StatusCode
+}
+
 func TestServeAndShutdown(t *testing.T) {
 	githubAPI := httptest.NewServer(http.NotFoundHandler())
 	defer githubAPI.Close()
@@ -68,6 +89,10 @@ func TestServeAndShutdown(t *testing.T) {
 			t.Fatal("server did not become healthy")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	// The server must leave this to the gateway, which knows the host is wrong.
+	if status := optionsStatus(t, address, "unknown.test"); status != http.StatusNotFound {
+		t.Errorf("OPTIONS * for an unknown host = %d", status)
 	}
 
 	cancel()

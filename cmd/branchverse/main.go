@@ -127,6 +127,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 			Hosts: hosts, PublicScheme: cfg.PublicScheme, Upstreams: service,
 			Dashboard: dashboard, Health: httpapi.Health(store.Ping, logger), Logger: logger,
 		}),
+		// Otherwise "OPTIONS *" is answered for any host, before the gateway.
+		DisableGeneralOptionsHandler: true,
 		// Read and write timeouts stay unset, because they would cut off
 		// uploads, streams and websockets of the previews.
 		ReadHeaderTimeout: 10 * time.Second,

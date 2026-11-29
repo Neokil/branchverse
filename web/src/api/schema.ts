@@ -104,7 +104,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Health check, available on every host that is not a preview */
+    /** Health check, available on the configured domain and on loopback hosts */
     get: operations['getHealth'];
     put?: never;
     post?: never;

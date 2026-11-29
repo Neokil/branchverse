@@ -10,8 +10,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Neokil/branchverse/internal/gateway"
 	"github.com/Neokil/branchverse/internal/preview"
@@ -67,17 +69,14 @@ func TestRouting(t *testing.T) {
 		{"EXAMPLE.com.:443", "/api/previews", 200, "dashboard"},
 		{"example.com", "/healthz", 200, "healthy"},
 		{"127.0.0.1:8080", "/healthz", 200, "healthy"},
-		{"127.0.0.1:8080", "/", 404, "Unknown address"},
-		{"evil.com", "/api/previews", 404, "Unknown address"},
-		{"notexample.com", "/", 404, "Unknown address"},
-		{"a.feat.example.com", "/", 404, "Unknown address"},
+		{"localhost:8080", "/healthz", 200, "healthy"},
+		{"[::1]:8080", "/healthz", 200, "healthy"},
+		{"[::1]", "/healthz", 200, "healthy"},
 		{"feat.example.com", "/", 200, "from preview"},
 		{"Feat.example.com:443", "/healthz", 200, "from preview"},
 		{"feat.example.com", "/api/previews", 200, "from preview"},
-		{"gone.example.com", "/", 404, "No such preview"},
 		{"waiting.example.com", "/", 503, "Preview not ready"},
 		{"dead.example.com", "/", 502, "Preview not reachable"},
-		{"broken.example.com", "/", 500, "Something went wrong"},
 		{"stopped.example.com", "/", 503, "Preview stopped"},
 	}
 	for _, tc := range cases {
@@ -105,21 +104,87 @@ func TestRoutingWithJoinedNames(t *testing.T) {
 		{"preview.example.com", 200, "dashboard"},
 		{"feat-x-preview.example.com", 200, "from preview"},
 		{"Feat-X-Preview.example.com:443", 200, "from preview"},
-		{"gone-preview.example.com", 404, "No such preview"},
-		{"-preview.example.com", 404, "Unknown address"},
-		{"feat-x.preview.example.com", 404, "Unknown address"},
-		{"a.feat-x-preview.example.com", 404, "Unknown address"},
-		{"feat-xpreview.example.com", 404, "Unknown address"},
-		{"other.example.com", 404, "Unknown address"},
-		{"example.com", 404, "Unknown address"},
+		{"gone-preview.example.com", 404, ""},
+		{"-preview.example.com", 404, ""},
+		{"feat-x.preview.example.com", 404, ""},
+		{"a.feat-x-preview.example.com", 404, ""},
+		{"feat-xpreview.example.com", 404, ""},
+		{"other.example.com", 404, ""},
+		{"example.com", 404, ""},
 	}
 	for _, tc := range cases {
 		request := httptest.NewRequest(http.MethodGet, "/", nil)
 		request.Host = tc.host
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
-		if response.Code != tc.status || !strings.Contains(response.Body.String(), tc.body) {
+		body := response.Body.String()
+		if response.Code != tc.status || !strings.Contains(body, tc.body) || tc.body == "" && body != "" {
 			t.Errorf("%s = %d %q, want %d %q", tc.host, response.Code, response.Body.String(), tc.status, tc.body)
+		}
+	}
+}
+
+// Hosts that name nothing must not reveal that anything runs here.
+func TestUnknownHostsGetEmptyAnswers(t *testing.T) {
+	handler := newGateway(upstreams{"feat": "127.0.0.1:1"})
+
+	cases := []struct {
+		host, path string
+		status     int
+	}{
+		{"", "/", 404},
+		{"127.0.0.1:8080", "/", 404},
+		{"[::1]:8080", "/api/previews", 404},
+		{"10.0.0.2:8080", "/healthz", 404},
+		{"branchverse:8080", "/healthz", 404},
+		{"evil.com", "/", 404},
+		{"evil.com", "/healthz", 404},
+		{"evil.com", "/api/previews", 404},
+		{"evil.com", "/api/hooks/refresh", 404},
+		{"notexample.com", "/", 404},
+		{"a.feat.example.com", "/healthz", 404},
+		{"gone.example.com", "/", 404},
+		{"gone.example.com", "/healthz", 404},
+		{"broken.example.com", "/", 500},
+	}
+	for _, tc := range cases {
+		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodOptions} {
+			request := httptest.NewRequest(method, tc.path, nil)
+			request.Host = tc.host
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			want := http.Header{"Connection": {"close"}}
+			if response.Code != tc.status || response.Body.Len() != 0 || !reflect.DeepEqual(response.Header(), want) {
+				t.Errorf("%s %s%s = %d %v %q, want an empty %d", method, tc.host, tc.path,
+					response.Code, response.Header(), response.Body.String(), tc.status)
+			}
+		}
+	}
+}
+
+// The answer must not wait for the body of a request.
+func TestUnknownHostsAreRejectedBeforeTheBodyArrives(t *testing.T) {
+	front := httptest.NewServer(newGateway(upstreams{}))
+	defer front.Close()
+
+	for _, host := range []string{"evil.com", "gone.example.com"} {
+		connection, err := net.Dial("tcp", front.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer connection.Close()
+		if err := connection.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		// The announced body is never sent.
+		fmt.Fprintf(connection, "POST / HTTP/1.1\r\nHost: %s\r\nContent-Length: 1000\r\n\r\n", host)
+		response, err := http.ReadResponse(bufio.NewReader(connection), nil)
+		if err != nil {
+			t.Fatalf("%s: %v", host, err)
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusNotFound || response.ContentLength != 0 || !response.Close {
+			t.Errorf("%s: response = %+v", host, response)
 		}
 	}
 }

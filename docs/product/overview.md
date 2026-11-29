@@ -44,6 +44,7 @@ and fewer than about ten open pull requests.
 | 17 | Old unused images are deleted. | Go, container |
 | 18 | A stopped preview stays stopped, also across new commits, until it is started. | Go, browser, container |
 | 19 | Start and restart deploy the newest image at once and keep the data; restart replaces the containers. | Go, frontend, browser, container |
+| 20 | Hosts that are neither the overview nor a preview get an empty answer. | Go, browser, container |
 
 "Browser" means the Playwright tests, "container" the checks in
 `tests/container`.

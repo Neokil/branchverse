@@ -42,8 +42,21 @@ No preview publishes a port, so all of them can use the same one.
    `http://bv-<name>:8080`, which Docker resolves on the edge network.
 
 The request keeps its `Host` header and receives `X-Forwarded-*` headers.
-WebSocket upgrades are forwarded. An unknown name answers 404; a preview that has
-not started or has been stopped answers 503.
+WebSocket upgrades are forwarded. A preview that has not started or has been
+stopped answers 503.
+
+### Unknown hosts
+
+A wildcard DNS record sends every name to Branchverse, so it must not tell what
+runs there. The `Host` header is checked first. A host that is neither the domain
+nor an existing preview gets an empty 404 and the connection is closed, without
+looking at the path, cookies or body. The exception is `/healthz` on `localhost`
+and loopback addresses. If the preview cannot be looked up, the answer is an
+empty 500.
+
+This cannot look like a missing DNS record: the name has already resolved and the
+connection, including TLS at the proxy, exists. Requests that are not valid HTTP
+are answered by the Go server before Branchverse sees them.
 
 ## Syncing
 
@@ -118,6 +131,7 @@ they do not make containers a sandbox against a determined attacker.
 | Measure | Purpose |
 | --- | --- |
 | Pull requests from forks are ignored. | Strangers cannot run anything. |
+| Empty answers for [unknown hosts](#unknown-hosts). | Scanning host names does not reveal the service. |
 | Compose allow-list; only the re-serialised model is executed. | No host mounts, privileges, devices or foreign volumes and networks. |
 | Docker receives a minimal environment; interpolation is limited. | A Compose file cannot read secrets of the process. |
 | One edge network per preview. | Previews cannot reach each other. |

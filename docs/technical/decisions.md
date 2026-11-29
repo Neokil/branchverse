@@ -15,6 +15,7 @@
 | Re-serialise the validated model as JSON. | What is checked is exactly what runs. | Only Branchverse variables can be interpolated. |
 | No secrets from the server for previews. | Not needed. | Values a preview needs are written in its Compose file. |
 | No default resource limits for now. | Not needed yet. | One preview can exhaust the host. |
+| Unknown hosts get an empty 404 instead of a page or a closed connection. | Reveals nothing; a closed connection would make a proxy show its own error page. | A closed preview shows no explanation. |
 | Own proxy for the preview hosts. | Routing follows the preview state without a second component. | Branchverse must run in Docker to reach previews. |
 | The proxy in front, TLS and access control are left to the operator. | They depend on the infrastructure. | The deployment example only publishes a loopback port. |
 | No authentication in Branchverse, and no verification of tokens of the access proxy. | Access control exists in front of it. | Exception to "enforce authorization in the backend". |

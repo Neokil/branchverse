@@ -130,8 +130,8 @@ With `preview_separator: "-"`, the preview host names are siblings of your other
 hosts:
 
 - A wildcard record `*.example.com` sends every name without a record of its own
-  to the proxy. Branchverse answers "Unknown address" for names that are neither
-  the domain nor a preview.
+  to the proxy. For names that are neither the domain nor a preview, Branchverse
+  answers an [empty "404"](../technical/architecture.md#unknown-hosts).
 - Access control has to cover `*-preview.example.com` in addition to
   `preview.example.com`. A rule for `*.preview.example.com` does not match.
 - With Cloudflare, create a proxied `*` record, route `*.example.com` to

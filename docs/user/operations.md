@@ -82,9 +82,11 @@ Branchverse stops are dropped; the next sync catches up.
 
 ## Health
 
-`GET /healthz` answers on every host that is not a preview. The image has no
-container health check, so let your monitoring or proxy request this address.
-Logs are JSON lines on standard output.
+`GET /healthz` answers on the domain and on `localhost` or a loopback address,
+such as `127.0.0.1`. The image has no container health check, so let your
+monitoring or proxy request this address. A request to another name, such as
+`branchverse:8080`, must send one of those as its `Host` header. Logs are JSON
+lines on standard output.
 
 ## Backup and restore
 
@@ -152,7 +154,7 @@ Stopping or uninstalling Branchverse leaves previews running.
 | "create configuration file: ... permission denied" | `sudo chown -R 65532 config`. |
 | "read own networks" at start | The Docker socket, and `container` if the host name is customised. |
 | The proxy gets "connection reset" | It must reach Branchverse through a network the container had when it started, or through the published port. Restart Branchverse after connecting it to another network. |
-| "Unknown address" | The proxy must keep the `Host` header, and `domain` and `preview_separator` must match it. |
+| An empty "404" page | No preview has this name; its pull request may have been closed. If the overview shows it too, the proxy must keep the `Host` header, and `domain` and `preview_separator` must match it. |
 | "The repository cannot be read" | Token, its repository access and expiry, rate limit. Nothing is removed while this lasts. |
 | `permission denied` for the Docker socket | `DOCKER_GID` matches `stat -c %g /var/run/docker.sock`. |
 | Pulling fails with `unauthorized` or `denied` | `config/docker/config.json`, and that user 65532 can read it. |

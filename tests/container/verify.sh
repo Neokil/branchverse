@@ -183,6 +183,10 @@ container=$(compose ps -q branchverse)
 
 step "overview page"
 curl -fsS -H "Host: $domain" "$base/" | grep -q '<div id="root">' || fail "frontend is not embedded"
+for host in "unknown.test" "unknown.$domain"; do
+  answer=$(curl -s -o /dev/null -w '%{http_code} %{size_download}' -H "Host: $host" "$base/healthz")
+  [ "$answer" = "404 0" ] || fail "$host answered $answer"
+done
 
 step "persistent previews start, the pull request waits for its image"
 wait_for "latest" serves latest latest-1

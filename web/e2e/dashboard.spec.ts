@@ -145,10 +145,16 @@ test('explains preview addresses that cannot be served', async ({ page }) => {
   const waiting = await page.goto(`http://noimage.localhost:${appPort}/`);
   expect(waiting?.status()).toBe(503);
   await expect(page.getByRole('heading', { name: 'Preview not ready' })).toBeVisible();
-
-  const unknown = await page.goto(`http://nothing.localhost:${appPort}/`);
-  expect(unknown?.status()).toBe(404);
   await expect(page.getByRole('link', { name: 'Go to the overview' })).toBeVisible();
+});
+
+test('says nothing about unknown addresses', async ({ page }) => {
+  const response = page.waitForResponse(`http://nothing.localhost:${appPort}/`);
+  // A browser shows its own error page for an empty answer, which fails the navigation.
+  await page.goto(`http://nothing.localhost:${appPort}/`).catch(() => null);
+  const unknown = await response;
+  expect(unknown.status()).toBe(404);
+  expect(unknown.headers()['content-length']).toBe('0');
 });
 
 test('manages the API key with which a branch is refreshed', async ({ page, request }) => {

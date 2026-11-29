@@ -190,7 +190,7 @@ paths:
   /healthz:
     get:
       operationId: getHealth
-      summary: Health check, available on every host that is not a preview
+      summary: Health check, available on the configured domain and on loopback hosts
       responses:
         "200":
           description: The server and its database work.
