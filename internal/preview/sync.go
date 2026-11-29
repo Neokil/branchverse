@@ -93,7 +93,7 @@ func (s *Service) targets(ctx context.Context) ([]Target, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Plan(snapshot, s.config.Persistent), nil
+	return Plan(snapshot, s.config.Persistent, s.config.Hosts), nil
 }
 
 // schedule queues a deployment per target. New previews are listed at once,

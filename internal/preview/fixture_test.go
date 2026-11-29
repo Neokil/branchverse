@@ -199,7 +199,7 @@ func newFixture(t *testing.T, change ...func(*preview.Config)) fixture {
 		stopErr: map[string]error{}, imageID: "img1",
 	}
 	config := preview.Config{
-		Domain: "example.com", PublicScheme: "https", ComposeFile: "deploy/compose.branchverse.yml",
+		Hosts: preview.Hosts{Domain: "example.com", Separator: "."}, PublicScheme: "https", ComposeFile: "deploy/compose.branchverse.yml",
 		Persistent: preview.Persistent{Latest: true, Edge: true}, Image: "acme/app",
 		Interval: time.Hour, DeployTimeout: time.Minute,
 	}

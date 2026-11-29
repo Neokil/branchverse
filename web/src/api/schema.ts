@@ -227,7 +227,7 @@ export interface components {
     };
   };
   parameters: {
-    /** @description Name of the preview, which is also its subdomain. */
+    /** @description Name of the preview, which starts its host name. */
     Name: string;
   };
   requestBodies: never;
@@ -262,7 +262,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        /** @description Name of the preview, which is also its subdomain. */
+        /** @description Name of the preview, which starts its host name. */
         name: components['parameters']['Name'];
         action: 'start' | 'stop' | 'restart' | 'delete';
       };
@@ -299,7 +299,7 @@ export interface operations {
       };
       header?: never;
       path: {
-        /** @description Name of the preview, which is also its subdomain. */
+        /** @description Name of the preview, which starts its host name. */
         name: components['parameters']['Name'];
       };
       cookie?: never;

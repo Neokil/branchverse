@@ -123,7 +123,7 @@ docker compose pull && docker compose up -d
 ```
 
 Database migrations run at start. Back up first; downgrading a migrated database
-is not supported. Previews keep running during the upgrade, but their subdomains
+is not supported. Previews keep running during the upgrade, but their addresses
 are unavailable until Branchverse has reconnected to them.
 
 ## Cleaning up
@@ -152,7 +152,7 @@ Stopping or uninstalling Branchverse leaves previews running.
 | "create configuration file: ... permission denied" | `sudo chown -R 65532 config`. |
 | "read own networks" at start | The Docker socket, and `container` if the host name is customised. |
 | The proxy gets "connection reset" | It must reach Branchverse through a network the container had when it started, or through the published port. Restart Branchverse after connecting it to another network. |
-| "Unknown address" | The proxy must keep the `Host` header, and `domain` must match it. |
+| "Unknown address" | The proxy must keep the `Host` header, and `domain` and `preview_separator` must match it. |
 | "The repository cannot be read" | Token, its repository access and expiry, rate limit. Nothing is removed while this lasts. |
 | `permission denied` for the Docker socket | `DOCKER_GID` matches `stat -c %g /var/run/docker.sock`. |
 | Pulling fails with `unauthorized` or `denied` | `config/docker/config.json`, and that user 65532 can read it. |

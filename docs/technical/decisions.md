@@ -9,12 +9,13 @@
 | The revision label is optional. | Not every CI sets it. | Without it, the overview cannot tell whether an image is current. |
 | Delete unused images built more than a day ago. | The host serves Branchverse only, and a deleted image can be pulled again. | The age counts from the build; other unused images are deleted too. |
 | Requests reach previews with all their cookies and headers. | Simplicity; whoever can open a preview is trusted. | Preview code can read what the access control sends, including a session for the whole domain. |
-| Subdomains instead of `/branch` paths. | Applications need no base path support. | Needs wildcard DNS and a wildcard certificate. |
+| A host name per preview instead of `/branch` paths or a cookie. | Applications need no base path support, and previews keep separate origins. | Needs wildcard DNS and a wildcard certificate. |
+| Preview hosts are `<name>.<domain>` or `<name>-<domain>`. | Free certificates often cover only one level below a domain. | With `-`, access control and DNS cover sibling names of the domain, and names are shorter. |
 | One Compose project per preview, file read from the branch. | A branch can change its services. | The file is untrusted and passes an allow-list. |
 | Re-serialise the validated model as JSON. | What is checked is exactly what runs. | Only Branchverse variables can be interpolated. |
 | No secrets from the server for previews. | Not needed. | Values a preview needs are written in its Compose file. |
 | No default resource limits for now. | Not needed yet. | One preview can exhaust the host. |
-| Own proxy for the subdomains. | Routing follows the preview state without a second component. | Branchverse must run in Docker to reach previews. |
+| Own proxy for the preview hosts. | Routing follows the preview state without a second component. | Branchverse must run in Docker to reach previews. |
 | The proxy in front, TLS and access control are left to the operator. | They depend on the infrastructure. | The deployment example only publishes a loopback port. |
 | No authentication in Branchverse, and no verification of tokens of the access proxy. | Access control exists in front of it. | Exception to "enforce authorization in the backend". |
 | Refuse connections on unknown addresses instead of configuring a listen address. | Safe with any configuration. | Networks joined after the start need a restart. |

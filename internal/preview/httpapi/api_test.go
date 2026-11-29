@@ -197,6 +197,7 @@ func TestActions(t *testing.T) {
 		{"Sec-Fetch-Site", "same-site"},
 		{"Sec-Fetch-Site", "cross-site"},
 		{"Origin", "https://feat.example.com"},
+		{"Origin", "https://feat-preview.example.com"},
 	} {
 		expect(t, call(t, router, h, http.MethodPost, "/api/previews/feat/delete", headers...), 403)
 	}

@@ -5,9 +5,9 @@
 | What | Details |
 | --- | --- |
 | Host | Linux (amd64 or arm64), used for previews only. Docker Engine 28 or newer with Compose 2.33.1 or newer. |
-| DNS | Two records pointing to your reverse proxy: the domain itself, such as `preview.example.com`, and its wildcard `*.preview.example.com`. Every name below the domain belongs to previews. |
+| DNS | Records pointing to your reverse proxy for the domain, such as `preview.example.com`, and for a wildcard covering the [preview host names](configuration.md#preview-host-names): `*.preview.example.com`, or `*.example.com` with `preview_separator: "-"`. |
 | Reverse proxy | Any proxy or tunnel that meets the [requirements below](#3-reverse-proxy). It is not part of Branchverse. |
-| Certificate | For HTTPS, one that covers both names. A wildcard covers one level only: `*.example.com` does not cover `app.preview.example.com`. |
+| Certificate | For HTTPS, one that covers the domain and the preview host names. A wildcard covers one level only: `*.example.com` does not cover `app.preview.example.com`. |
 | Access control | Provided by your proxy or network. **Branchverse has no login.** |
 | Repository | On GitHub, with CI that pushes an image for every branch to a container registry. |
 | Outbound access | HTTPS to GitHub and to your registry. GitHub does not need to reach the server. |
@@ -102,12 +102,12 @@ pull limits, only downloads.
 
 Branchverse speaks plain HTTP. The proxy in front of it has to:
 
-1. Accept both the domain and the wildcard, and terminate TLS.
-2. Forward both to Branchverse and **keep the `Host` header**, which selects the
+1. Accept the domain and the preview host names, and terminate TLS.
+2. Forward them to Branchverse and **keep the `Host` header**, which selects the
    preview.
-3. **Restrict access** on both names to the people who may use them. Whoever
-   reaches the overview can read logs, stop and delete previews and create API
-   keys.
+3. **Restrict access** to the domain and all preview host names to the people who
+   may use them. Whoever reaches the overview can read logs, stop and delete
+   previews and create API keys.
 4. Forward WebSocket upgrades, if your application uses them.
 
 If CI should [refresh previews](operations.md#refresh-from-ci), let the path
@@ -123,6 +123,22 @@ Requests reach previews with all their cookies and headers, including those of
 your access control, so the code of a preview can read them.
 
 Set up access control **before** the DNS records lead to the server.
+
+### One level below your domain
+
+With `preview_separator: "-"`, the preview host names are siblings of your other
+hosts:
+
+- A wildcard record `*.example.com` sends every name without a record of its own
+  to the proxy. Branchverse answers "Unknown address" for names that are neither
+  the domain nor a preview.
+- Access control has to cover `*-preview.example.com` in addition to
+  `preview.example.com`. A rule for `*.preview.example.com` does not match.
+- With Cloudflare, create a proxied `*` record, route `*.example.com` to
+  Branchverse in the tunnel, and add the Access
+  [application domains](https://developers.cloudflare.com/cloudflare-one/policies/access/app-paths/)
+  `preview.example.com` and `*-preview.example.com`. Check in a private browser
+  window that a preview asks for a login.
 
 ## 4. GitHub token
 

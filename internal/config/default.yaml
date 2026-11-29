@@ -10,9 +10,16 @@ repository: ""
 # Example: neokil/my-app or registry.example.com/team/app
 image: ""
 
-# Required: host name of the overview page, without scheme or port. Previews use
-# <name>.<domain>.
+# Required: host name of the overview page, without scheme or port.
 domain: ""
+
+# Host names of the previews, built from their name and the domain:
+#   "."  <name>.<domain>, such as login.preview.example.com
+#   "-"  <name>-<domain>, such as login-preview.example.com. The domain needs at
+#        least three parts. This stays one level below example.com, which simple
+#        wildcard certificates require.
+# Changing it changes the addresses of all previews.
+preview_separator: "."
 
 # Scheme of the public addresses: https or http.
 public_scheme: https

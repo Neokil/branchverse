@@ -22,7 +22,8 @@ Relative paths start at the directory of the file.
 | --- | --- | --- |
 | `repository` | required | Previewed repository, `owner/name`. **Changing it removes all previews and their data.** |
 | `image` | required | Application image without a tag, such as `neokil/my-app` or `registry.example.com/team/app`. The tag is derived from the branch. |
-| `domain` | required | Host of the overview page, without scheme or port. Previews use `<name>.<domain>`. |
+| `domain` | required | Host of the overview page, without scheme or port. |
+| `preview_separator` | `.` | Joins preview name and domain, see [preview host names](#preview-host-names). `.` or `-`. |
 | `public_scheme` | `https` | Scheme of the public addresses: `https` or `http`. |
 | `persistent_branches` | `[latest, edge]` | Previews that always exist, see below. |
 | `edge_branch` | default branch | Branch behind `edge`. |
@@ -40,6 +41,28 @@ Relative paths start at the directory of the file.
 
 The Docker CLI also honours the environment variables `DOCKER_HOST` and
 `DOCKER_CONFIG`. In the image, `DOCKER_CONFIG` is `/config/docker`.
+
+## Preview host names
+
+With `domain: preview.example.com`, the preview `login` is served at:
+
+| `preview_separator` | Host name | DNS and certificate cover |
+| --- | --- | --- |
+| `"."` | `login.preview.example.com` | `*.preview.example.com` |
+| `"-"` | `login-preview.example.com` | `*.example.com` |
+
+- Use `-` if you cannot get a certificate for names two levels below your
+  domain. Cloudflare's free
+  [Universal SSL](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/),
+  for example, covers `*.example.com` only.
+- Write `"-"` with quotes; without them, the file cannot be read.
+- With `-`, the domain needs at least three parts, and its first part at most 49
+  characters. That part shares the first label of a host name with the preview
+  name, so long [names](compose-file.md#preview-names) are shortened earlier.
+- **Changing the setting changes the address of every preview.** At the next
+  check, stacks whose Compose file uses `BRANCHVERSE_HOST` or `BRANCHVERSE_URL`
+  are updated. A preview whose name becomes shorter or longer is removed **with
+  its data** and created anew.
 
 ## Persistent previews
 

@@ -33,7 +33,7 @@ func TestName(t *testing.T) {
 	label := regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 	for branch, want := range map[string]string{"main": "main", "feature/login": "feature-login", "fix-42": "fix-42"} {
-		if got := preview.Name(branch); got != want {
+		if got := preview.Name(branch, 63); got != want {
 			t.Errorf("Name(%q) = %q, want %q", branch, got, want)
 		}
 	}
@@ -42,20 +42,23 @@ func TestName(t *testing.T) {
 		"Feature/Login", "release_1.0", "latest", "edge", "ä", "trailing-",
 		strings.Repeat("long-branch-", 12),
 	} {
-		got := preview.Name(branch)
+		got := preview.Name(branch, 63)
 		if !label.MatchString(got) || !regexp.MustCompile(`-[0-9a-f]{6}$`).MatchString(got) {
 			t.Errorf("Name(%q) = %q, want a valid label with a hash suffix", branch, got)
 		}
-		if got != preview.Name(branch) {
+		if got != preview.Name(branch, 63) {
 			t.Errorf("Name(%q) is not stable", branch)
 		}
 	}
-	if preview.Name("Feature") == preview.Name("FEATURE") {
+	if preview.Name("Feature", 63) == preview.Name("FEATURE", 63) {
 		t.Error("different branches got the same name")
 	}
 }
 
-var latestAndEdge = preview.Persistent{Latest: true, Edge: true}
+var (
+	latestAndEdge = preview.Persistent{Latest: true, Edge: true}
+	nested        = preview.Hosts{Domain: "example.com", Separator: "."}
+)
 
 func TestPlan(t *testing.T) {
 	targets := preview.Plan(preview.Snapshot{
@@ -68,7 +71,7 @@ func TestPlan(t *testing.T) {
 			{Number: 6, Branch: "from-fork", Commit: "c6", FromFork: true},
 			{Number: 7, Branch: "edge", Commit: "c7"},
 		},
-	}, latestAndEdge)
+	}, latestAndEdge, nested)
 
 	if len(targets) != 5 {
 		t.Fatalf("got %d targets: %+v", len(targets), targets)
@@ -95,7 +98,7 @@ func TestPlan(t *testing.T) {
 }
 
 func TestPlanWithoutRelease(t *testing.T) {
-	targets := preview.Plan(preview.Snapshot{Edge: preview.Revision{Ref: "main", Commit: "e1"}}, latestAndEdge)
+	targets := preview.Plan(preview.Snapshot{Edge: preview.Revision{Ref: "main", Commit: "e1"}}, latestAndEdge, nested)
 	if len(targets) != 2 || targets[0].Name != "latest" || targets[0].Waiting == "" {
 		t.Errorf("targets = %+v", targets)
 	}
@@ -121,7 +124,7 @@ func TestPlanPersistentBranches(t *testing.T) {
 			{Number: 3, Branch: "release-1", Commit: "c3"},
 			{Number: 4, Branch: "gone", Commit: "c4", FromFork: true},
 		},
-	}, preview.Persistent{Branches: []string{"develop", "release/1", "gone"}})
+	}, preview.Persistent{Branches: []string{"develop", "release/1", "gone"}}, nested)
 
 	if len(targets) != 4 {
 		t.Fatalf("got %d targets: %+v", len(targets), targets)
@@ -144,5 +147,34 @@ func TestPlanPersistentBranches(t *testing.T) {
 	// A persistent branch keeps its image tag.
 	if clash := targets[3]; clash.PullRequest != 3 || clash.Conflict == "" || clash.Name == "release-1" {
 		t.Errorf("pull request using the tag of a persistent branch = %+v", clash)
+	}
+}
+
+// The first label of a preview host must fit into a DNS label, which leaves less
+// room for the name if it also holds a part of the domain.
+func TestPlanLimitsNamesToTheHostLabel(t *testing.T) {
+	long := strings.Repeat("a", 63)
+	snapshot := preview.Snapshot{PullRequests: []preview.PullRequest{
+		{Number: 1, Branch: long, Commit: "c1"},
+		// These share an image tag, so the second one is hashed once more.
+		{Number: 2, Branch: long[:60] + "/b", Commit: "c2"},
+		{Number: 3, Branch: long[:60] + "@b", Commit: "c3"},
+	}}
+	if got := preview.Plan(snapshot, preview.Persistent{}, nested)[0].Name; got != long {
+		t.Errorf("name below a subdomain = %q", got)
+	}
+	for _, domain := range []string{"preview.example.com", strings.Repeat("d", 49) + ".example.com"} {
+		hosts := preview.Hosts{Domain: domain, Separator: "-"}
+		names := map[string]bool{}
+		for _, target := range preview.Plan(snapshot, preview.Persistent{}, hosts) {
+			label, _, _ := strings.Cut(hosts.Host(target.Name), ".")
+			if len(label) > 63 {
+				t.Errorf("%s: label %q has %d characters", domain, label, len(label))
+			}
+			names[target.Name] = true
+		}
+		if len(names) != 3 {
+			t.Errorf("%s: names = %v", domain, names)
+		}
 	}
 }

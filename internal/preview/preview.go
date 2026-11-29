@@ -77,7 +77,7 @@ var (
 
 // Target is the desired state of one preview.
 type Target struct {
-	// Name identifies the preview and is its subdomain.
+	// Name identifies the preview and starts its host name.
 	Name string
 	Kind Kind
 	// Ref is the branch or git tag the Compose file is read from.

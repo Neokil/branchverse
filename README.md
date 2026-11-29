@@ -13,7 +13,7 @@
   <a href="docs/user/setup.md">Setup guide</a> · <a href="https://github.com/Neokil/branchverse/issues">Report an issue</a>
 </p>
 
-Branchverse is a small, self-hosted server for preview environments. It runs every pull request of your GitHub repository as its own Docker Compose stack on its own subdomain, next to the branches that should always be available. Your CI builds the images; Branchverse runs them, keeps them current and removes them when the pull request is closed.
+Branchverse is a small, self-hosted server for preview environments. It runs every pull request of your GitHub repository as its own Docker Compose stack on its own host name, next to the branches that should always be available. Your CI builds the images; Branchverse runs them, keeps them current and removes them when the pull request is closed.
 
 ![The overview page with the previews of the latest release, the default branch and three pull requests, one of them stopped](docs/media/overview.png)
 
@@ -22,7 +22,7 @@ Branchverse is a small, self-hosted server for preview environments. It runs eve
 You need:
 
 - a Linux host (amd64 or arm64) with Docker 28 or newer, used for previews only,
-- a domain with a wildcard record, such as `preview.example.com` and `*.preview.example.com`,
+- a domain with a wildcard record, such as `preview.example.com` and `*.preview.example.com` (or `*.example.com` for [one-level preview names](docs/user/configuration.md#preview-host-names)),
 - a reverse proxy or tunnel that terminates TLS, keeps the `Host` header and **controls access**, and
 - CI that pushes an image of your application for every branch.
 
@@ -68,7 +68,7 @@ Then:
 
 1. Add [`deploy/compose.branchverse.yml`](docs/user/compose-file.md) to your application repository; start from the [example](deploy/compose.branchverse.example.yml).
 2. [Push an image for every branch](docs/user/setup.md#2-push-images-from-ci) from your CI.
-3. Route your [reverse proxy](docs/user/setup.md#3-reverse-proxy) for the domain and its wildcard to port **8080**, and open the domain.
+3. Route your [reverse proxy](docs/user/setup.md#3-reverse-proxy) for the domain and the preview host names to port **8080**, and open the domain.
 
 The previews and their state are kept in the `data` volume, the settings in `./config`. The image is built from `scratch` and runs as user **65532**. Images are published only when a GitHub release is published. `latest` follows stable releases; pin a version tag for reproducible deployments. See the [setup guide](docs/user/setup.md), [configuration](docs/user/configuration.md) and [operations](docs/user/operations.md) for private images, backup, restore and upgrades.
 
@@ -76,7 +76,7 @@ The previews and their state are kept in the `data` volume, the settings in `./c
 
 ## Features
 
-- **A preview per pull request:** `feature-login.preview.example.com` appears when a pull request for `feature/login` is opened and is removed with its data when it is closed. Pull requests from forks are ignored.
+- **A preview per pull request:** `feature-login.preview.example.com`, or `feature-login-preview.example.com`, appears when a pull request for `feature/login` is opened and is removed with its data when it is closed. Pull requests from forks are ignored.
 - **Persistent previews:** `latest` runs the newest release and `edge` the default branch. Further branches can be listed in the configuration.
 - **Your stack:** every preview is its own Compose project, described by a file in the branch, with its own network and volumes. The file is checked against an allow-list, so it cannot reach the host.
 - **Always current:** new commits and images are deployed automatically and keep the data. No webhooks are needed: GitHub never has to reach your server.

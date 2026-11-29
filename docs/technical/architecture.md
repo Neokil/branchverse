@@ -2,12 +2,12 @@
 
 ```text
 browser ── reverse proxy ── Branchverse ──┬── overview page, API
-CI ─────── refresh ───────┘       │       └── <name>.<domain> ── preview web service
+CI ─────── refresh ───────┘       │       └── preview host ── preview web service
                                   ├── polls ── GitHub API
                                   └── Docker socket ── one Compose project per preview
 ```
 
-One Go binary serves the frontend and API, routes subdomains and keeps the stacks
+One Go binary serves the frontend and API, routes preview hosts and keeps the stacks
 up to date. The reverse proxy, which provides TLS and access control, is not part
 of it.
 
@@ -36,8 +36,9 @@ No preview publishes a port, so all of them can use the same one.
    that service joins, with the alias `bv-<name>`.
 3. After the stack has started, Branchverse connects its own container to the
    network and stores the port.
-4. A request for `<name>.<domain>` arrives. Branchverse takes the first label of
-   the `Host` header, looks up the preview and forwards the request to
+4. A request for `<name><separator><domain>` arrives, with the configured
+   `preview_separator` `.` or `-`. Branchverse takes the name from the `Host`
+   header, looks up the preview and forwards the request to
    `http://bv-<name>:8080`, which Docker resolves on the edge network.
 
 The request keeps its `Host` header and receives `X-Forwarded-*` headers.
@@ -121,7 +122,7 @@ they do not make containers a sandbox against a determined attacker.
 | Docker receives a minimal environment; interpolation is limited. | A Compose file cannot read secrets of the process. |
 | One edge network per preview. | Previews cannot reach each other. |
 | In a container, only connections to loopback or to an address of a network that existed at start are accepted. Preview networks never count. | Previews cannot call Branchverse and bypass the access control, also on networks joined later. |
-| Cross-origin protection on the API. | Pages on preview subdomains cannot control previews or manage the API key. |
+| Cross-origin protection on the API. | Pages on preview hosts cannot control previews or manage the API key. |
 | Refresh needs an API key of 256 random bits; only its SHA-256 is stored, and wrong keys are limited. | The path may be exempt from access control. |
 | Configuration file readable by its owner only. | Protects the GitHub token. |
 | Scratch image, non-root user, read-only filesystem, no capabilities. | Small attack surface. |
@@ -137,7 +138,7 @@ they do not make containers a sandbox against a determined attacker.
   through the host.
 - **Sessions of the access control**, in cookies for the whole domain or in
   headers, reach preview code, which could reuse them.
-- Preview subdomains share the registrable domain. An application can set
-  cookies for the parent domain.
+- Preview hosts share the registrable domain. An application can set cookies for
+  the parent domain.
 - Containers may run as root inside, and CPU, memory and disk use is unlimited
   unless the Compose file sets limits.

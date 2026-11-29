@@ -105,8 +105,9 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	engine := docker.New(cfg.DockerBinary, stacks, cfg.Container)
+	hosts := preview.Hosts{Domain: cfg.Domain, Separator: cfg.PreviewSeparator}
 	service := preview.NewService(ctx, preview.Config{
-		Domain: cfg.Domain, PublicScheme: cfg.PublicScheme, ComposeFile: cfg.ComposeFile, Image: cfg.Image,
+		Hosts: hosts, PublicScheme: cfg.PublicScheme, ComposeFile: cfg.ComposeFile, Image: cfg.Image,
 		Persistent: preview.PersistentPreviews(cfg.PersistentBranches),
 		Interval:   cfg.PollInterval, DeployTimeout: cfg.DeployTimeout, ImageCleanupAfter: cfg.ImageCleanupAfter,
 	},
@@ -123,7 +124,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 
 	server := &http.Server{
 		Handler: gateway.New(gateway.Options{
-			Domain: cfg.Domain, PublicScheme: cfg.PublicScheme, Upstreams: service,
+			Hosts: hosts, PublicScheme: cfg.PublicScheme, Upstreams: service,
 			Dashboard: dashboard, Health: httpapi.Health(store.Ping, logger), Logger: logger,
 		}),
 		// Read and write timeouts stay unset, because they would cut off
@@ -152,7 +153,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 	serverError := make(chan error, 1)
 	go func() { serverError <- server.Serve(listener) }()
 	logger.Info("started", "version", version, "address", listener.Addr().String(),
-		"domain", cfg.Domain, "repository", cfg.Repository)
+		"domain", cfg.Domain, "preview_hosts", hosts.Host("<name>"), "repository", cfg.Repository)
 
 	select {
 	case <-ctx.Done():

@@ -24,6 +24,11 @@ const FileName = "config.yaml"
 
 const minPollInterval = time.Second
 
+// maxJoinedLabel limits the first label of the domain if preview names are put
+// into it: a DNS label has 63 characters, and a shortened name needs 13 of them
+// besides the separator.
+const maxJoinedLabel = 49
+
 // defaultFile is written when there is no configuration file. It is also the
 // only definition of the default values.
 //
@@ -35,14 +40,16 @@ var defaultFile []byte
 type Config struct {
 	Repository string
 	// Image is the application image without a tag.
-	Image         string
-	Domain        string
-	GitHubToken   string
-	GitHubAPIURL  string
-	EdgeBranch    string
-	ComposeFile   string
-	PollInterval  time.Duration
-	DeployTimeout time.Duration
+	Image  string
+	Domain string
+	// PreviewSeparator joins a preview name and the domain: "." or "-".
+	PreviewSeparator string
+	GitHubToken      string
+	GitHubAPIURL     string
+	EdgeBranch       string
+	ComposeFile      string
+	PollInterval     time.Duration
+	DeployTimeout    time.Duration
 	// ImageCleanupAfter is zero if unused images are kept.
 	ImageCleanupAfter time.Duration
 	ListenAddr        string
@@ -60,6 +67,7 @@ type file struct {
 	Repository         string   `yaml:"repository"`
 	Image              string   `yaml:"image"`
 	Domain             string   `yaml:"domain"`
+	PreviewSeparator   string   `yaml:"preview_separator"`
 	PublicScheme       string   `yaml:"public_scheme"`
 	PersistentBranches []string `yaml:"persistent_branches"`
 	EdgeBranch         string   `yaml:"edge_branch"`
@@ -175,17 +183,18 @@ func (f file) config(system System, dir string) (Config, error) {
 	}
 
 	cfg := Config{
-		Repository:    strings.TrimSpace(f.Repository),
-		Image:         strings.TrimSpace(f.Image),
-		Domain:        strings.ToLower(strings.TrimSpace(f.Domain)),
-		PublicScheme:  strings.TrimSpace(f.PublicScheme),
-		EdgeBranch:    strings.TrimSpace(f.EdgeBranch),
-		ComposeFile:   strings.TrimSpace(f.ComposeFile),
-		GitHubToken:   strings.TrimSpace(f.GitHubToken),
-		GitHubAPIURL:  strings.TrimSpace(f.GitHubAPIURL),
-		PollInterval:  duration("poll_interval", f.PollInterval, minPollInterval),
-		DeployTimeout: duration("deploy_timeout", f.DeployTimeout, time.Second),
-		ListenAddr:    strings.TrimSpace(f.ListenAddress),
+		Repository:       strings.TrimSpace(f.Repository),
+		Image:            strings.TrimSpace(f.Image),
+		Domain:           strings.ToLower(strings.TrimSpace(f.Domain)),
+		PreviewSeparator: strings.TrimSpace(f.PreviewSeparator),
+		PublicScheme:     strings.TrimSpace(f.PublicScheme),
+		EdgeBranch:       strings.TrimSpace(f.EdgeBranch),
+		ComposeFile:      strings.TrimSpace(f.ComposeFile),
+		GitHubToken:      strings.TrimSpace(f.GitHubToken),
+		GitHubAPIURL:     strings.TrimSpace(f.GitHubAPIURL),
+		PollInterval:     duration("poll_interval", f.PollInterval, minPollInterval),
+		DeployTimeout:    duration("deploy_timeout", f.DeployTimeout, time.Second),
+		ListenAddr:       strings.TrimSpace(f.ListenAddress),
 		// Zero disables the cleanup.
 		ImageCleanupAfter: duration("image_cleanup_after", f.ImageCleanupAfter, 0),
 		DataDir:           resolve(strings.TrimSpace(f.DataDir)),
@@ -200,6 +209,18 @@ func (f file) config(system System, dir string) (Config, error) {
 	}
 	if !domainPattern.MatchString(cfg.Domain) {
 		addf("domain must be a host name without scheme or port, got %q", cfg.Domain)
+	}
+	switch cfg.PreviewSeparator {
+	case ".":
+	case "-":
+		// <name>-<domain> must stay below a domain of the operator.
+		labels := strings.Split(cfg.Domain, ".")
+		if domainPattern.MatchString(cfg.Domain) && (len(labels) < 3 || len(labels[0]) > maxJoinedLabel) {
+			addf(`preview_separator "-" needs a domain such as preview.example.com, `+
+				"whose first part has at most %d characters, got %q", maxJoinedLabel, cfg.Domain)
+		}
+	default:
+		addf(`preview_separator must be "." or "-", got %q`, cfg.PreviewSeparator)
 	}
 	if u, err := url.Parse(cfg.GitHubAPIURL); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		addf("github_api_url must be an http(s) URL, got %q", cfg.GitHubAPIURL)

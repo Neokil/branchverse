@@ -9,7 +9,7 @@ Another path can be set as `compose_file` in the
 ## Rules
 
 1. **Exactly one service** has the label `branchverse.port` with the container
-   port that serves HTTP. Requests to the subdomain go there.
+   port that serves HTTP. Requests to the preview's host name go there.
 2. **At least one service** has `image: ${BRANCHVERSE_APP_IMAGE}`: the `image`
    from Branchverse's [configuration](configuration.md) with the tag of the
    preview.
@@ -88,7 +88,10 @@ Because only this one file is read from the repository, `build`, `env_file`,
 
 ## Preview names
 
-The subdomain equals the image tag when that is a lower-case DNS label. Otherwise
-a short hash of the branch is added: branch `Release_1.0` uses the image tag
-`Release_1.0` and a name like `release-1-0-1a2b3c`. If two branches produce the
-same image tag, the preview of the newer pull request reports a conflict.
+The name starts the preview's
+[host name](configuration.md#preview-host-names). It equals the image tag when
+that is a lower-case DNS label that fits. Otherwise a short hash of the branch is
+added: branch `Release_1.0` uses the image tag `Release_1.0` and a name like
+`release-1-0-1a2b3c`. A name that is too long is shortened in the same way. If two
+branches produce the same image tag, the preview of the newer pull request reports
+a conflict.

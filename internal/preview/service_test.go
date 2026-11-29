@@ -397,3 +397,14 @@ func TestLogsAndURL(t *testing.T) {
 		t.Errorf("URL = %q", got)
 	}
 }
+
+func TestPreviewHostsWithJoinedNames(t *testing.T) {
+	f := newFixture(t, func(config *preview.Config) {
+		config.Hosts = preview.Hosts{Domain: "preview.example.com", Separator: "-"}
+	})
+	f.sync(t)
+
+	if got := f.service.URL("feat"); got != "https://feat-preview.example.com" {
+		t.Errorf("URL = %q", got)
+	}
+}

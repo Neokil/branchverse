@@ -1,5 +1,5 @@
 // Package gateway is the single HTTP entry point. It sends requests for the
-// domain to the overview page and requests for subdomains to the previews.
+// domain to the overview page and requests for preview hosts to the previews.
 package gateway
 
 import (
@@ -17,7 +17,7 @@ import (
 	"github.com/Neokil/branchverse/internal/preview"
 )
 
-// Upstreams finds the preview behind a subdomain.
+// Upstreams finds the preview behind a name.
 type Upstreams interface {
 	// Upstream returns an empty address while a preview cannot serve requests,
 	// preview.ErrStopped for one that a user stopped, and preview.ErrNotFound
@@ -27,7 +27,8 @@ type Upstreams interface {
 
 // Options configure the gateway.
 type Options struct {
-	Domain       string
+	// Hosts tells which host belongs to which preview.
+	Hosts        preview.Hosts
 	PublicScheme string
 	Upstreams    Upstreams
 	// Dashboard serves the domain itself.
@@ -78,13 +79,13 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 
-	name, isPreview := strings.CutSuffix(host, "."+g.options.Domain)
+	name, isPreview := g.options.Hosts.Name(host)
 	switch {
-	case isPreview && name != "" && !strings.Contains(name, "."):
+	case isPreview:
 		g.servePreview(w, r, name)
 	case r.URL.Path == "/healthz":
 		g.options.Health.ServeHTTP(w, r)
-	case host == g.options.Domain:
+	case host == g.options.Hosts.Domain:
 		g.options.Dashboard.ServeHTTP(w, r)
 	default:
 		g.page(w, http.StatusNotFound, "Unknown address", "Nothing is served under this host name.", false)
@@ -147,7 +148,7 @@ func (g *gateway) page(w http.ResponseWriter, status int, title, message string,
 	w.WriteHeader(status)
 	err := pageTemplate.Execute(w, map[string]any{
 		"Title": title, "Message": message, "Reload": reload,
-		"Overview": g.options.PublicScheme + "://" + g.options.Domain + "/",
+		"Overview": g.options.PublicScheme + "://" + g.options.Hosts.Domain + "/",
 	})
 	if err != nil {
 		g.options.Logger.Debug("write page", "error", err)

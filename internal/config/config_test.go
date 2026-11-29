@@ -83,7 +83,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Domain != "preview.example.com" || cfg.PollInterval != time.Minute || cfg.DeployTimeout != 10*time.Minute ||
+	if cfg.Domain != "preview.example.com" || cfg.PreviewSeparator != "." || cfg.PollInterval != time.Minute || cfg.DeployTimeout != 10*time.Minute ||
 		cfg.ComposeFile != "deploy/compose.branchverse.yml" || cfg.PublicScheme != "https" || cfg.ListenAddr != ":8080" ||
 		cfg.DataDir != "/data" || cfg.DockerBinary != "docker" || cfg.Container != "" || cfg.GitHubToken != "" ||
 		cfg.ImageCleanupAfter != 24*time.Hour {
@@ -108,6 +108,16 @@ func TestPersistentBranches(t *testing.T) {
 		cfg, err := config.Load(system(false), write(t, tc.lines...))
 		if err != nil || !slices.Equal(cfg.PersistentBranches, tc.want) {
 			t.Errorf("%s = %q, %v; want %q", name, cfg.PersistentBranches, err, tc.want)
+		}
+	}
+}
+
+func TestPreviewSeparator(t *testing.T) {
+	longest := strings.Repeat("d", 49) + ".example.com"
+	for _, domain := range []string{"preview.example.com", longest} {
+		cfg, err := config.Load(system(false), write(t, `preview_separator: "-"`, "domain: "+domain))
+		if err != nil || cfg.PreviewSeparator != "-" {
+			t.Errorf("%s = %q, %v", domain, cfg.PreviewSeparator, err)
 		}
 	}
 }
@@ -180,6 +190,10 @@ func TestInvalidValues(t *testing.T) {
 		{[]string{"repository: ../app"}, "owner/name"},
 		{[]string{"domain: https://example.com"}, "domain must"},
 		{[]string{"domain: example.com:8080"}, "domain must"},
+		{[]string{`preview_separator: "_"`}, "preview_separator must"},
+		{[]string{`preview_separator: ""`}, "preview_separator must"},
+		{[]string{`preview_separator: "-"`, "domain: example.com"}, "needs a domain"},
+		{[]string{`preview_separator: "-"`, "domain: " + strings.Repeat("d", 50) + ".example.com"}, "needs a domain"},
 		{[]string{"poll_interval: 10ms"}, "poll_interval"},
 		{[]string{"deploy_timeout: soon"}, "deploy_timeout"},
 		{[]string{"image_cleanup_after: 7d"}, "image_cleanup_after"},

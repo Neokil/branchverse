@@ -18,8 +18,8 @@ const (
 
 // Config are the settings of the service.
 type Config struct {
-	// Domain serves the overview page; previews use subdomains of it.
-	Domain       string
+	// Hosts names the public hosts of the previews.
+	Hosts        Hosts
 	PublicScheme string
 	ComposeFile  string
 	// Image is the application image without a tag.
@@ -199,5 +199,5 @@ func (s *Service) Upstream(ctx context.Context, name string) (string, error) {
 
 // URL is the public address of a preview.
 func (s *Service) URL(name string) string {
-	return s.config.PublicScheme + "://" + name + "." + s.config.Domain
+	return s.config.PublicScheme + "://" + s.config.Hosts.Host(name)
 }

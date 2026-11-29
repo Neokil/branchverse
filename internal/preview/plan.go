@@ -29,22 +29,23 @@ func ImageTag(branch string) string {
 	return tag[:min(len(tag), maxTagLength)]
 }
 
-// Name returns the subdomain of a branch preview. It equals the image tag
-// whenever that is a valid, unreserved DNS label. Otherwise a hash of the
-// branch is appended, so that different branches keep different names.
-func Name(branch string) string {
+// Name returns the name of a branch preview, which starts its host name. It
+// equals the image tag whenever that is a valid, unreserved DNS label of at most
+// maxLength characters. Otherwise a hash of the branch is appended, so that
+// different branches keep different names.
+func Name(branch string, maxLength int) string {
 	tag := ImageTag(branch)
 	label := strings.Trim(invalidLabelChars.ReplaceAllString(strings.ToLower(tag), "-"), "-")
-	if label == tag && label != "" && len(label) <= maxLabelLength && !reserved(label) {
+	if label == tag && label != "" && len(label) <= maxLength && !reserved(label) {
 		return label
 	}
-	return withHash(label, branch)
+	return withHash(label, branch, maxLength)
 }
 
-func withHash(label, branch string) string {
+func withHash(label, branch string, maxLength int) string {
 	sum := sha256.Sum256([]byte(branch))
 	suffix := hex.EncodeToString(sum[:])[:hashLength]
-	label = strings.Trim(label[:min(len(label), maxLabelLength-hashLength-1)], "-")
+	label = strings.Trim(label[:min(len(label), maxLength-hashLength-1)], "-")
 	if label == "" {
 		label = "branch"
 	}
@@ -58,8 +59,9 @@ func reserved(name string) bool {
 // Plan returns the previews that should exist for a snapshot: the persistent
 // ones and one per branch with an open pull request. Pull requests from forks
 // are ignored, because they are not trusted to define what runs on the server.
-func Plan(snapshot Snapshot, persistent Persistent) []Target {
-	p := planner{tags: map[string]string{}, branches: map[string]int{}}
+// The hosts limit how long names may be.
+func Plan(snapshot Snapshot, persistent Persistent, hosts Hosts) []Target {
+	p := planner{maxName: hosts.maxNameLength(), tags: map[string]string{}, branches: map[string]int{}}
 	if persistent.Latest {
 		latest := Target{Name: string(KindLatest), Kind: KindLatest, Tag: string(KindLatest)}
 		if snapshot.Release != nil {
@@ -77,7 +79,7 @@ func Plan(snapshot Snapshot, persistent Persistent) []Target {
 	}
 	for _, branch := range persistent.Branches {
 		target := Target{
-			Name: Name(branch), Kind: KindBranch, Ref: branch, Tag: ImageTag(branch),
+			Name: Name(branch, p.maxName), Kind: KindBranch, Ref: branch, Tag: ImageTag(branch),
 			Commit: snapshot.Branches[branch],
 		}
 		if target.Commit == "" {
@@ -101,7 +103,7 @@ func Plan(snapshot Snapshot, persistent Persistent) []Target {
 			continue
 		}
 		p.addBranch(Target{
-			Name: Name(pr.Branch), Kind: KindPullRequest, Ref: pr.Branch, Tag: ImageTag(pr.Branch),
+			Name: Name(pr.Branch, p.maxName), Kind: KindPullRequest, Ref: pr.Branch, Tag: ImageTag(pr.Branch),
 			Commit: pr.Commit, PullRequest: pr.Number, Title: pr.Title,
 		})
 	}
@@ -109,6 +111,8 @@ func Plan(snapshot Snapshot, persistent Persistent) []Target {
 }
 
 type planner struct {
+	// maxName limits the length of preview names.
+	maxName int
 	targets []Target
 	// tags maps image tags to the branch that uses them.
 	tags map[string]string
@@ -125,7 +129,7 @@ func (p *planner) addBranch(target Target) {
 	case target.Tag == "":
 		target.Conflict = "The branch name cannot be turned into an image tag. Rename the branch."
 	case taken:
-		target.Name = withHash(target.Name, target.Ref)
+		target.Name = withHash(target.Name, target.Ref, p.maxName)
 		target.Conflict = fmt.Sprintf("Branch %q produces the same image tag %q. Rename one of the branches.", other, target.Tag)
 	default:
 		p.tags[target.Tag] = target.Ref
