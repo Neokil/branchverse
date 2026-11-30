@@ -29,6 +29,7 @@ Relative paths start at the directory of the file.
 | `on_new_pull_request` | `autostart` | What happens to the preview of a [new pull request](#new-pull-requests): `autostart` or `nothing`. |
 | `edge_branch` | default branch | Branch behind `edge`. |
 | `compose_file` | `deploy/compose.branchverse.yml` | Path of the Compose file in the repository. |
+| `shared_env_file` | none | File with [shared variables](#shared-variables) for the Compose files, such as secrets. |
 | `github_token` | none | GitHub token. Without a token, only public repositories work, at 60 requests per hour, which is too few for the default interval. |
 | `github_token_file` | none | File containing the token, instead of `github_token`. |
 | `github_api_url` | `https://api.github.com` | For GitHub Enterprise: `https://host/api/v3`. |
@@ -42,6 +43,64 @@ Relative paths start at the directory of the file.
 
 The Docker CLI also honours the environment variables `DOCKER_HOST` and
 `DOCKER_CONFIG`. In the image, `DOCKER_CONFIG` is `/config/docker`.
+
+## Shared variables
+
+Values that must not be in the repository, such as API keys, can be defined on
+the server. Every [preview Compose file](compose-file.md#variables) can use them
+as `${NAME}`.
+
+```yaml
+shared_env_file: shared.env
+```
+
+```sh
+# shared.env
+API_KEY=key-for-previews-only
+SMTP_PASSWORD=pa$word, taken as written
+```
+
+With the deployment example, the file is `config/shared.env`. It must be
+readable by Branchverse and should be readable by nobody else:
+
+```sh
+sudoedit config/shared.env
+sudo chown 65532 config/shared.env
+sudo chmod 400 config/shared.env
+docker compose restart branchverse
+```
+
+Format:
+
+- One `NAME=value` per line. A name consists of letters, digits and `_`, and does
+  not start with a digit.
+- Everything after the first `=` is the value, including spaces and quotes.
+  Nothing is expanded, and a value cannot span several lines.
+- Empty lines and lines starting with `#` are ignored. A `#` within a value
+  belongs to it.
+- Names starting with `BRANCHVERSE_` are reserved.
+- An invalid line, a name defined twice or a missing file stops the start. The
+  message names the line number, not its content.
+
+All previews, including `latest` and `edge`, receive the same values. A service
+gets only those that its Compose file passes on. After changing the file,
+restart Branchverse; the next check updates the containers of running previews
+that use a changed value. Stopped previews receive it when they are started. A
+preview whose file uses a removed name fails, and its containers keep running
+with the old value.
+
+**Use credentials meant for previews only.**
+
+- **Whoever can push a branch that is previewed can read every value**, because
+  the Compose file and the code of that branch can receive it.
+- Messages on the overview page and about failed previews in the log of
+  Branchverse show `***` instead of a value. Values of fewer than four
+  characters are not hidden.
+- **Container logs are shown as they are**: what an application prints appears on
+  the overview page.
+- The values are stored in the rendered Compose files below `data_dir`, and so in
+  its [backups](operations.md#backup-and-restore), and `docker inspect` shows
+  them.
 
 ## Preview host names
 

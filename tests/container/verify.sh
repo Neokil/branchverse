@@ -109,6 +109,7 @@ public_scheme: http
 persistent_branches: [latest, edge, staging, retired]
 github_api_url: http://host.docker.internal:18081
 github_token_file: github_token
+shared_env_file: shared.env
 poll_interval: $1
 image_cleanup_after: $2
 EOF
@@ -157,10 +158,12 @@ cp "$root/deploy/compose.yml" "$work/compose.yml"
 mkdir -p "$work/config/docker"
 printf '%s\n' "$token" >"$work/config/github_token"
 echo '{}' >"$work/config/docker/config.json"
+# Compose must not expand the dollar sign.
+printf 'SHARED_SECRET=%s\n' 'shared-$HOME-value' >"$work/config/shared.env"
 chmod 755 "$work" "$work/config/docker"
 # Branchverse, which runs as another user, creates the configuration here.
 chmod 777 "$work/config"
-chmod 444 "$work/config/github_token" "$work/config/docker/config.json"
+chmod 444 "$work/config/github_token" "$work/config/shared.env" "$work/config/docker/config.json"
 cat >"$work/.env" <<EOF
 BRANCHVERSE_IMAGE=$IMAGE
 BRANCHVERSE_BIND=127.0.0.1:18080
@@ -235,6 +238,7 @@ docker run --rm --network branchverse_default "$busybox" \
   fail "the front network cannot reach Branchverse"
 if docker inspect -f '{{json .Config.Env}}' "$web" | grep -q "$token"; then fail "token leaked"; fi
 docker inspect -f '{{json .Config.Env}}' "$web" | grep -q "PUBLIC_URL=http://feature-hello.$domain" || fail "URL not passed"
+docker inspect -f '{{json .Config.Env}}' "$web" | grep -qF '"SHARED=shared-$HOME-value"' || fail "shared variable not passed"
 
 step "a new image redeploys and keeps data"
 docker exec "$web" sh -c 'echo keep-me > /www/data/marker.txt'

@@ -203,6 +203,52 @@ func TestRenderRejectsUnsafeInput(t *testing.T) {
 	}
 }
 
+// Variables can hold anything the operator shares, so what they insert is
+// checked like the rest of the file.
+func TestRenderChecksInsertedValues(t *testing.T) {
+	base := "services:\n  web:\n    image: ${BRANCHVERSE_APP_IMAGE}\n    labels: {branchverse.port: 80}\n"
+	cases := map[string]struct{ value, file, want string }{
+		"host path":     {"/var/run/docker.sock", base + "    volumes: ['${SHARED}:/x']\n", "host paths are not allowed"},
+		"inherited env": {"HOME", base + "    environment: ['${SHARED}']\n", "NAME=value"},
+		"unconfined":    {"seccomp:unconfined", base + "    security_opt: ['${SHARED}']\n", "only no-new-privileges"},
+		"edge network":  {"branchverse-edge", base + "    networks: ['${SHARED}']\n", "reserved"},
+		"hostname":      {"branchverse", base + "    hostname: ${SHARED}\n", "hostname is invalid or reserved"},
+		"reserved label": {"com.docker.compose.project=x", "services:\n  web:\n    image: ${BRANCHVERSE_APP_IMAGE}\n" +
+			"    labels: ['branchverse.port=80', '${SHARED}']\n", "is reserved"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			opts := options
+			opts.Variables = map[string]string{"BRANCHVERSE_APP_IMAGE": "acme/app:edge", "SHARED": tc.value}
+			_, err := stack.Render([]byte(tc.file), opts)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// A value is inserted into the parsed file, so it cannot add keys to it.
+func TestRenderKeepsInsertedValuesAsText(t *testing.T) {
+	opts := options
+	opts.Variables = map[string]string{"BRANCHVERSE_APP_IMAGE": "acme/app:edge", "SHARED": "x\n    privileged: true"}
+	file := "services:\n  web:\n    image: ${BRANCHVERSE_APP_IMAGE}\n    labels: {branchverse.port: 80}\n" +
+		"    environment:\n      A: ${SHARED}\n"
+	result, err := stack.Render([]byte(file), opts)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	var model struct {
+		Services map[string]map[string]any `json:"services"`
+	}
+	if err := json.Unmarshal(result.Config, &model); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := model.Services["web"]["privileged"]; ok {
+		t.Errorf("a value added a key: %s", result.Config)
+	}
+}
+
 // The documented examples must stay valid.
 func TestRenderExampleFile(t *testing.T) {
 	raw, err := os.ReadFile("../../deploy/compose.branchverse.example.yml")

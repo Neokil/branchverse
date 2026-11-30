@@ -170,6 +170,9 @@ curl -fsS http://127.0.0.1:8080/healthz
 
 Open `https://preview.example.com` through your proxy.
 
+If your previews need secrets, add
+[shared variables](configuration.md#shared-variables).
+
 ### Private images
 
 Put registry credentials into `config/docker/config.json`. For Docker Hub, use an

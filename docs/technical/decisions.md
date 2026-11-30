@@ -12,8 +12,11 @@
 | A host name per preview instead of `/branch` paths or a cookie. | Applications need no base path support, and previews keep separate origins. | Needs wildcard DNS and a wildcard certificate. |
 | Preview hosts are `<name>.<domain>` or `<name>-<domain>`. | Free certificates often cover only one level below a domain. | With `-`, access control and DNS cover sibling names of the domain, and names are shorter. |
 | One Compose project per preview, file read from the branch. | A branch can change its services. | The file is untrusted and passes an allow-list. |
-| Re-serialise the validated model as JSON. | What is checked is exactly what runs. | Only Branchverse variables can be interpolated. |
-| No secrets from the server for previews. | Not needed. | Values a preview needs are written in its Compose file. |
+| Re-serialise the validated model as JSON. | What is checked is exactly what runs. | Only Branchverse and shared variables can be interpolated. |
+| One file of shared variables on the server, used by the Compose files as `${NAME}`. | Previews need secrets that must not be in the repository. | Whoever can push a previewed branch can read all of them. |
+| A service receives a shared variable only where its file passes it on. | Third-party images get nothing unasked. | Each branch has to name the variables it needs. |
+| The shared variables are read at the start. | Like all configuration. | Changing them needs a restart. |
+| Shared values of four characters or more are hidden in messages. | Messages quote Compose files and Docker output; hiding shorter values would garble them. | Short values and container logs are shown as they are. |
 | No default resource limits for now. | Not needed yet. | One preview can exhaust the host. |
 | Unknown hosts get an empty 404 instead of a page or a closed connection. | Reveals nothing; a closed connection would make a proxy show its own error page. | A closed preview shows no explanation. |
 | Own proxy for the preview hosts. | Routing follows the preview state without a second component. | Branchverse must run in Docker to reach previews. |

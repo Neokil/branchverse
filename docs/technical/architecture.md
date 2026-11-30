@@ -135,7 +135,8 @@ they do not make containers a sandbox against a determined attacker.
 | Pull requests from forks are ignored. | Strangers cannot run anything. |
 | Empty answers for [unknown hosts](#unknown-hosts). | Scanning host names does not reveal the service. |
 | Compose allow-list; only the re-serialised model is executed. | No host mounts, privileges, devices or foreign volumes and networks. |
-| Docker receives a minimal environment; interpolation is limited. | A Compose file cannot read secrets of the process. |
+| Docker receives a minimal environment; interpolation is limited. | A Compose file cannot read secrets of the process, only the [shared variables](../user/configuration.md#shared-variables). |
+| Interpolated values are checked like the rest of the file; shared values are hidden in messages. | A variable cannot bypass the allow-list, and messages do not reveal values by accident. |
 | One edge network per preview. | Previews cannot reach each other. |
 | In a container, only connections to loopback or to an address of a network that existed at start are accepted. Preview networks never count. | Previews cannot call Branchverse and bypass the access control, also on networks joined later. |
 | Cross-origin protection on the API. | Pages on preview hosts cannot control previews or manage the API key. |
@@ -152,6 +153,9 @@ they do not make containers a sandbox against a determined attacker.
   8080 can use the overview page, including everything on the front network. A port
   published on another address than loopback may also be reachable for previews
   through the host.
+- **Shared variables** are readable by every previewed branch, appear in
+  container logs if an application prints them, and are stored in the rendered
+  Compose files below `data_dir`.
 - **Sessions of the access control**, in cookies for the whole domain or in
   headers, reach preview code, which could reuse them.
 - Preview hosts share the registrable domain. An application can set cookies for

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"unicode/utf8"
 
@@ -163,7 +164,7 @@ func (s *Service) deploy(ctx context.Context, p *Preview) (Status, string) {
 
 	imageID, err := s.engine.ImageIDs(ctx, project)
 	if err != nil {
-		s.logger.Warn("read image ids", "preview", p.Name, "error", err)
+		s.logger.Warn("read image ids", "preview", p.Name, "error", s.redactor.Replace(err.Error()))
 		imageID = p.ImageID
 	}
 	if p.DeployedAt == nil || p.DeployedCommit != p.Commit || p.ImageID != imageID {
@@ -196,14 +197,18 @@ func (s *Service) up(ctx context.Context, p *Preview) error {
 
 // render turns the Compose file of the repository into the model to execute.
 func (s *Service) render(raw []byte, target Target, image string) (stack.Stack, error) {
+	variables := map[string]string{}
+	maps.Copy(variables, s.config.SharedVariables)
+	// Set afterwards, so that nothing replaces the values of the preview.
+	maps.Copy(variables, map[string]string{
+		stack.TagVariable:      target.Tag,
+		stack.AppImageVariable: image,
+		"BRANCHVERSE_NAME":     target.Name,
+		"BRANCHVERSE_HOST":     s.config.Hosts.Host(target.Name),
+		"BRANCHVERSE_URL":      s.URL(target.Name),
+	})
 	return stack.Render(raw, stack.Options{
-		Variables: map[string]string{
-			stack.TagVariable:      target.Tag,
-			stack.AppImageVariable: image,
-			"BRANCHVERSE_NAME":     target.Name,
-			"BRANCHVERSE_HOST":     s.config.Hosts.Host(target.Name),
-			"BRANCHVERSE_URL":      s.URL(target.Name),
-		},
+		Variables:   variables,
 		Alias:       Project(target.Name),
 		EdgeNetwork: edgeNetwork(target.Name),
 	})
@@ -229,7 +234,8 @@ func (s *Service) record(p *Preview, status Status, message string) {
 	if s.ctx.Err() != nil {
 		return
 	}
-	message = truncate(message)
+	// Hidden first, because shortening could leave a part of a value.
+	message = truncate(s.redactor.Replace(message))
 	if status == StatusFailed && (p.Status != StatusFailed || p.Message != message) {
 		s.logger.Warn("preview failed", "preview", p.Name, "reason", message)
 	}

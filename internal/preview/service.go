@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -24,6 +25,9 @@ type Config struct {
 	ComposeFile  string
 	// Image is the application image without a tag.
 	Image string
+	// SharedVariables can be used by the Compose files of all previews. Their
+	// values may be secrets and must not appear in messages or logs.
+	SharedVariables map[string]string
 	// Persistent lists the previews that always exist.
 	Persistent Persistent
 	// ManualPullRequests leaves the new preview of a pull request stopped until a
@@ -46,6 +50,8 @@ type Service struct {
 	repo   Repository
 	logger *slog.Logger
 	now    func() time.Time
+	// redactor hides the values of the shared variables.
+	redactor *strings.Replacer
 
 	// queue runs everything that changes previews.
 	queue *queue
@@ -70,7 +76,7 @@ func NewService(
 ) *Service {
 	return &Service{
 		ctx: ctx, config: config, source: source, engine: engine, repo: repo, logger: logger,
-		now: time.Now, queue: newQueue(parallelDeploys),
+		now: time.Now, queue: newQueue(parallelDeploys), redactor: newRedactor(config.SharedVariables),
 	}
 }
 

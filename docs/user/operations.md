@@ -91,8 +91,10 @@ lines on standard output.
 ## Backup and restore
 
 The data directory records the state of the previews and the hash of the API key.
-Copy it while Branchverse is stopped, and keep a copy of the `config` directory,
-which contains secrets:
+Its rendered Compose files contain the
+[shared variables](configuration.md#shared-variables) that previews use, so
+protect the backup like a secret. Copy the directory while Branchverse is
+stopped, and keep a copy of the `config` directory, which contains secrets:
 
 ```sh
 docker compose stop branchverse
@@ -158,6 +160,7 @@ Stopping or uninstalling Branchverse leaves previews running.
 | An empty "404" page | No preview has this name; its pull request may have been closed. If the overview shows it too, the proxy must keep the `Host` header, and `domain` and `preview_separator` must match it. |
 | "The repository cannot be read" | Token, its repository access and expiry, rate limit. Nothing is removed while this lasts. |
 | `permission denied` for the Docker socket | `DOCKER_GID` matches `stat -c %g /var/run/docker.sock`. |
+| A message says `"${NAME}" is not allowed` | Add the name to the [shared variables](configuration.md#shared-variables) and restart Branchverse, or remove it from the Compose file. |
 | Pulling fails with `unauthorized` or `denied` | `config/docker/config.json`, and that user 65532 can read it. |
 | A preview waits although the image exists | The tag must equal the one in the message, and `image` must name the repository; a registry may answer "not found" for missing permissions. |
 | "Preview not reachable" (502) | The application must listen on `0.0.0.0` and on the port in `branchverse.port`. |
