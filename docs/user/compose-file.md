@@ -45,6 +45,41 @@ preview is started or restarted.
 | `BRANCHVERSE_HOST` | `feature-login.example.com` |
 | `BRANCHVERSE_URL` | `https://feature-login.example.com` |
 
+Besides these, the file can use the
+[shared variables](configuration.md#shared-variables) that the operator of
+Branchverse defines on the server, for example for secrets. A service receives
+such a value only where the file passes it on:
+
+```yaml
+services:
+  web:
+    image: ${BRANCHVERSE_APP_IMAGE}
+    labels:
+      branchverse.port: 8080
+    environment:
+      API_KEY: ${API_KEY}
+```
+
+To give several services the same values, use a YAML anchor:
+
+```yaml
+x-secrets: &secrets
+  API_KEY: ${API_KEY}
+  SMTP_PASSWORD: ${SMTP_PASSWORD}
+
+services:
+  web:
+    image: ${BRANCHVERSE_APP_IMAGE}
+    labels:
+      branchverse.port: 8080
+    environment: *secrets
+  worker:
+    image: neokil/my-app-worker:${BRANCHVERSE_TAG}
+    environment:
+      <<: *secrets
+      QUEUE: mail
+```
+
 No other variable can be used, and forms such as `${NAME:-default}` are
 rejected. Write a literal dollar sign as `$$`. Environment entries need a value
 (`NAME=value`).

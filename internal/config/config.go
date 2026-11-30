@@ -48,8 +48,11 @@ type Config struct {
 	GitHubAPIURL     string
 	EdgeBranch       string
 	ComposeFile      string
-	PollInterval     time.Duration
-	DeployTimeout    time.Duration
+	// SharedVariables can be used by the Compose files of all previews. Their
+	// values may be secrets.
+	SharedVariables map[string]string
+	PollInterval    time.Duration
+	DeployTimeout   time.Duration
 	// ImageCleanupAfter is zero if unused images are kept.
 	ImageCleanupAfter time.Duration
 	ListenAddr        string
@@ -75,6 +78,7 @@ type file struct {
 	OnNewPullRequest   string   `yaml:"on_new_pull_request"`
 	EdgeBranch         string   `yaml:"edge_branch"`
 	ComposeFile        string   `yaml:"compose_file"`
+	SharedEnvFile      string   `yaml:"shared_env_file"`
 	GitHubToken        string   `yaml:"github_token"`
 	GitHubTokenFile    string   `yaml:"github_token_file"`
 	GitHubAPIURL       string   `yaml:"github_api_url"`
@@ -273,6 +277,14 @@ func (f file) config(system System, dir string) (Config, error) {
 		default:
 			cfg.GitHubToken = strings.TrimSpace(string(content))
 		}
+	}
+
+	if envFile := resolve(strings.TrimSpace(f.SharedEnvFile)); envFile != "" {
+		variables, err := readVariables(envFile)
+		if err != nil {
+			addf("shared_env_file: %w", err)
+		}
+		cfg.SharedVariables = variables
 	}
 
 	switch container := strings.TrimSpace(f.Container); {

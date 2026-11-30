@@ -43,6 +43,11 @@ edge_branch: ""
 # Path of the Compose file in the repository.
 compose_file: deploy/compose.branchverse.yml
 
+# File with variables, such as secrets, that the Compose files of all previews
+# can use as ${NAME}, one NAME=value per line. Whoever can push a previewed
+# branch can read them. Relative paths start at the directory of this file.
+shared_env_file: ""
+
 # GitHub token with read access to contents and pull requests. Set either the
 # token or a file that contains it. Relative paths start at the directory of
 # this file.
