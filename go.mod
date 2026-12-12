@@ -3,10 +3,10 @@ module github.com/Neokil/branchverse
 go 1.27.4
 
 require (
-	github.com/getkin/kin-openapi v0.153.0
+	github.com/getkin/kin-openapi v0.154.0
 	github.com/pressly/goose/v3 v3.30.2
 	go.yaml.in/yaml/v3 v3.0.6
-	modernc.org/sqlite v1.63.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
